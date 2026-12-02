@@ -1,35 +1,26 @@
-# NEXUS Shopify Operations
+# NEXUS Shopify Command Center
 
-A small owner-operated Shopify app for editing inventory quantities, product details, and variant details. Every write is placed in an approval queue; only the authenticated configured owner can approve it. Inventory writes use Shopify's compare-quantity guard to catch stale counts.
+An owner-operated Shopify dashboard combining live inventory visibility with approval-gated product, variant, and inventory edits. The interface contains no demo data, simulated revenue, or simulated agent actions.
 
 ## Setup
 
 1. Install Node.js 20+ and create a Shopify custom app with Admin API scopes `read_products`, `write_products`, `read_inventory`, and `write_inventory`.
-2. In Shopify, install the app and copy its Admin API access token. Keep it server-side; never paste it into browser code or commit it.
-3. Create a Supabase project and an owner user. Run `supabase/migration.sql` in the Supabase SQL editor.
-4. Copy `.env.example` to `.env` and set the Supabase URL, public anon key, service-role key, owner's user UUID, Shopify store domain, and Shopify Admin API token. Never commit `.env`.
-5. Install and run:
+2. Install the Shopify app and copy its Admin API access token. Keep it server-side; never paste it into browser code or commit it.
+3. Create a Supabase project and owner user. Run `supabase/migration.sql` in the Supabase SQL editor.
+4. Copy `.env.example` to `.env` and set Supabase URL, public anon key, service-role key, owner user UUID, Shopify store domain, and Shopify Admin API token. Never commit `.env`.
+5. Install and run `npm install`, `npm run typecheck`, then `npm run dev`. Open `http://localhost:8787` and sign in as the configured owner.
 
-   ```bash
-   npm install
-   npm run typecheck
-   npm run dev
-   ```
+## Dashboard behavior
 
-6. Open `http://localhost:8787`, sign in as the configured Supabase owner, and load store data.
+- Overview counts are computed from the current connected Shopify catalog response, not illustrative figures. Low stock uses an explicitly labeled 1–5 available threshold. Out of stock means all returned location levels for a tracked variant are zero or less.
+- Inventory table lists tracked variants, current available counts, and locations. A proposed absolute quantity is queued with the observed count as Shopify's compare-quantity guard.
+- Product title, vendor, product type, and description, plus variant price, compare-at price, SKU, and barcode can be proposed.
+- No request changes Shopify until the authenticated owner reviews the payload and confirms approval. Rejection makes no Shopify write.
+- Approval history and failures are shown in the queue and recorded to the server-side audit log.
 
-## Workflow
+## Security and limits
 
-- Select a variant and active location to propose an absolute available-inventory quantity. The app captures the currently observed quantity; Shopify rejects the write if the value changed before approval.
-- Queue product title/vendor/type/description updates and variant price/compare-at/SKU/barcode updates.
-- Review the exact queued payload, then explicitly approve or reject it. Approve executes the Shopify mutation; reject makes no store change.
-- Review execution status and errors in the approval queue and Supabase audit log.
-
-## Safety and limitations
-
-- This app does not execute autonomous or background Shopify writes. It has no direct write endpoint apart from the owner-gated approval decision route.
-- Create a Shopify app token with only the listed scopes. Rotate it if exposed. Keep all secrets in the server environment.
-- Shopify update APIs and scopes can vary by API version; verify the configured version and test against a development store before production.
-- Product listing is capped at the first 100 products and 100 variants per product; location listing is capped at 50. Add pagination before using larger catalogs.
-- Inventory changes are absolute available quantities, not adjustments to committed/on-hand quantities. Confirm the selected location and quantity before approving.
-- This starter does not implement Shopify OAuth or embedded-app installation. Do not expose it publicly without adding appropriate deployment security, HTTPS, and Shopify-compliant authentication.
+- Shopify and Supabase service-role secrets are server-only. Configure HTTPS and appropriate deployment controls before exposing this starter app publicly.
+- This starter does not implement Shopify OAuth or embedded-app installation; it uses a configured Admin API token and Supabase owner authentication.
+- Listing is limited to the first 100 products, first 100 variants per product, and 50 locations. Add pagination for larger catalogs.
+- Validate Shopify API version and mutation support on a development store before production. An approved update is a real Shopify write.

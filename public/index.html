@@ -1,24 +1,66 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#090b10">
-  <title>NEXUS · Shopify Operations</title><link rel="stylesheet" href="/styles.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080b12">
+  <title>NEXUS · Shopify Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500;600&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script>
 </head>
 <body>
-  <header><div><strong>NEXUS · SHOPIFY OPERATIONS</strong><small>Product, variant & inventory changes · Owner approval required</small></div><button id="signOut" class="secondary hidden">Sign out</button></header>
-  <main>
-    <section id="login" class="panel narrow"><h1>Owner sign in</h1><p>Sign in with the configured Supabase owner account. Shopify credentials remain on the server.</p><form id="loginForm"><label>Email<input id="email" type="email" required autocomplete="username"></label><label>Password<input id="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form><p id="loginError" class="error"></p></section>
-    <section id="workspace" class="hidden">
-      <div class="notice"><b>Changes are never applied immediately.</b> Each submitted change enters the approval queue. Approving executes it against Shopify; inventory uses a compare-quantity check to reduce stale updates.</div>
-      <div class="toolbar"><h1>Shopify workspace</h1><button id="refresh" class="secondary">Refresh store data</button></div>
-      <p id="shopName" class="muted">Loading store data…</p>
-      <section class="panel"><h2>Inventory quantity</h2><form id="inventoryForm" class="form-grid"><label class="wide">Variant / inventory item<select id="inventoryVariant" required></select></label><label>Location<select id="inventoryLocation" required></select></label><label>Current available quantity<input id="currentQuantity" type="number" min="0" step="1" required></label><label>New available quantity<input id="newQuantity" type="number" min="0" max="1000000" step="1" required></label><div class="wide"><button>Queue inventory change</button></div></form></section>
-      <section class="panel"><h2>Product details</h2><form id="productForm" class="form-grid"><label class="wide">Product<select id="productSelect" required></select></label><label>New title<input id="productTitle" maxlength="255" placeholder="Leave blank to keep current"></label><label>Vendor<input id="productVendor" maxlength="255" placeholder="Leave blank to keep current"></label><label>Product type<input id="productType" maxlength="255" placeholder="Leave blank to keep current"></label><label class="wide">Description HTML<textarea id="productDescription" rows="3" placeholder="Leave blank to keep current"></textarea></label><div class="wide"><button>Queue product change</button></div></form></section>
-      <section class="panel"><h2>Variant details</h2><form id="variantForm" class="form-grid"><label class="wide">Variant<select id="variantSelect" required></select></label><label>Price<input id="variantPrice" inputmode="decimal" placeholder="Leave blank to keep current"></label><label>Compare-at price<input id="variantCompare" inputmode="decimal" placeholder="Blank keeps current; 0 clears"></label><label>SKU<input id="variantSku" maxlength="255" placeholder="Leave blank to keep current"></label><label>Barcode<input id="variantBarcode" maxlength="255" placeholder="Leave blank to keep current"></label><div class="wide"><button>Queue variant change</button></div></form></section>
-      <section class="panel"><div class="toolbar"><h2>Owner approval queue</h2><button id="refreshApprovals" class="secondary">Refresh queue</button></div><div id="approvals" class="cards"></div></section>
-      <p id="status" role="status" class="status"></p>
-    </section>
-  </main>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview"><span class="brand-mark">N</span><span><b>NEXUS</b><small>SHOPIFY COMMAND</small></span></a>
+      <div class="store-chip"><span class="live-dot"></span><span id="storeLabel">Connecting store…</span></div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <a class="nav-link active" href="#overview" data-section="overview"><span>▦</span> Overview</a>
+        <a class="nav-link" href="#inventory" data-section="inventory"><span>▤</span> Inventory</a>
+        <a class="nav-link" href="#catalog" data-section="catalog"><span>◇</span> Catalog edits</a>
+        <a class="nav-link" href="#approvals" data-section="approvals"><span>✓</span> Approval queue <b id="pendingCount" class="nav-count">0</b></a>
+      </nav>
+      <div class="sidebar-foot"><span class="secure-icon">●</span><span>Owner-gated changes<small>No autonomous writes</small></span></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div><div class="eyebrow">OPERATIONS / SHOPIFY</div><h1>Command Center</h1></div><div class="top-actions"><span class="connection"><i></i> Live store data</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+
+      <section id="login" class="panel login-panel"><div class="eyebrow">OWNER ACCESS</div><h2>Sign in to your store workspace</h2><p>Authenticate with the configured Supabase owner account. Shopify credentials stay server-side.</p><form id="loginForm" class="login-form"><label>Email<input id="email" type="email" required autocomplete="username"></label><label>Password<input id="password" type="password" required autocomplete="current-password"></label><button class="button primary">Sign in</button></form><p id="loginError" class="error"></p></section>
+
+      <div id="workspace" class="hidden">
+        <section id="overview" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">STORE PULSE</div><h2>Inventory overview</h2><p>Numbers below come from the connected Shopify store. No sample metrics.</p></div><span class="sync-time" id="syncTime">Not synced</span></div>
+          <div class="metrics">
+            <article class="metric"><span>PRODUCTS LOADED</span><strong id="metricProducts">—</strong><small>Current catalog page</small></article>
+            <article class="metric"><span>VARIANTS LOADED</span><strong id="metricVariants">—</strong><small>Across loaded products</small></article>
+            <article class="metric"><span>OUT OF STOCK</span><strong id="metricOut" class="warn-number">—</strong><small>Available quantity is zero</small></article>
+            <article class="metric"><span>LOW STOCK</span><strong id="metricLow">—</strong><small>1–5 available · review threshold</small></article>
+          </div>
+          <div class="notice"><b>Writes require your approval.</b> Prepare a change, inspect its exact values in the queue, then approve to send it to Shopify. Inventory updates verify the previously observed quantity.</div>
+        </section>
+
+        <section id="inventory" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">STOCK CONTROL</div><h2>Inventory exceptions</h2><p>Review tracked variants and propose an available-quantity change by location.</p></div></div>
+          <div class="panel table-panel"><div class="table-toolbar"><label class="search-wrap"><span>⌕</span><input id="inventorySearch" type="search" placeholder="Search product, variant, or SKU"></label><label class="select-wrap">Location<select id="locationFilter"><option value="">All locations</option></select></label></div><div class="table-scroll"><table><thead><tr><th>PRODUCT / VARIANT</th><th>SKU</th><th>LOCATION</th><th>AVAILABLE</th><th>STATUS</th><th></th></tr></thead><tbody id="inventoryRows"><tr><td colspan="6" class="empty">Load store data to view inventory.</td></tr></tbody></table></div></div>
+          <div class="panel edit-panel"><div class="panel-title"><div><span class="eyebrow">PROPOSE UPDATE</span><h3>Set available quantity</h3></div><span class="owner-tag">APPROVAL REQUIRED</span></div><form id="inventoryForm" class="form-grid"><label class="wide">Variant / inventory item<select id="inventoryVariant" required></select></label><label>Location<select id="inventoryLocation" required></select></label><label>Observed available quantity<input id="currentQuantity" type="number" min="0" step="1" required readonly></label><label>Proposed available quantity<input id="newQuantity" type="number" min="0" max="1000000" step="1" required></label><div class="form-end wide"><span class="muted">This queues an absolute available count, not a stock adjustment.</span><button class="button primary">Queue for approval</button></div></form></div>
+        </section>
+
+        <section id="catalog" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">CATALOG CONTROL</div><h2>Product & variant edits</h2><p>Choose exact catalog fields to change; blank fields are left untouched.</p></div></div>
+          <div class="edit-columns">
+            <article class="panel edit-panel"><div class="panel-title"><div><span class="eyebrow">PRODUCT</span><h3>Product details</h3></div><span class="owner-tag">APPROVAL REQUIRED</span></div><form id="productForm" class="form-grid"><label class="wide">Product<select id="productSelect" required></select></label><label>Title<input id="productTitle" maxlength="255" placeholder="No change"></label><label>Vendor<input id="productVendor" maxlength="255" placeholder="No change"></label><label class="wide">Product type<input id="productType" maxlength="255" placeholder="No change"></label><label class="wide">Description HTML<textarea id="productDescription" rows="4" placeholder="No change"></textarea></label><div class="form-end wide"><span class="muted">Review HTML before approval.</span><button class="button primary">Queue product edit</button></div></form></article>
+            <article class="panel edit-panel"><div class="panel-title"><div><span class="eyebrow">VARIANT</span><h3>Variant details</h3></div><span class="owner-tag">APPROVAL REQUIRED</span></div><form id="variantForm" class="form-grid"><label class="wide">Variant<select id="variantSelect" required></select></label><label>Price<input id="variantPrice" inputmode="decimal" placeholder="No change"></label><label>Compare-at price<input id="variantCompare" inputmode="decimal" placeholder="No change · enter 0 to clear"></label><label>SKU<input id="variantSku" maxlength="255" placeholder="No change"></label><label>Barcode<input id="variantBarcode" maxlength="255" placeholder="No change"></label><div class="form-end wide"><span class="muted">Price, SKU and barcode writes happen only after approval.</span><button class="button primary">Queue variant edit</button></div></form></article>
+          </div>
+        </section>
+
+        <section id="approvals" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">HUMAN-IN-THE-LOOP</div><h2>Approval queue</h2><p>Pending requests do not change Shopify. Approving executes the displayed payload.</p></div><button id="refreshApprovals" class="button secondary">Refresh queue</button></div>
+          <div id="approvalList" class="approval-list"><div class="panel empty">No requests loaded.</div></div>
+        </section>
+        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval.</footer>
+      </div>
+    </main>
+  </div>
 </body>
 </html>
