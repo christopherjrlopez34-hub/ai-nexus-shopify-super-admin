@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#090b10">
+  <title>NEXUS · Shopify Operations</title><link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div><strong>NEXUS · SHOPIFY OPERATIONS</strong><small>Product, variant & inventory changes · Owner approval required</small></div><button id="signOut" class="secondary hidden">Sign out</button></header>
+  <main>
+    <section id="login" class="panel narrow"><h1>Owner sign in</h1><p>Sign in with the configured Supabase owner account. Shopify credentials remain on the server.</p><form id="loginForm"><label>Email<input id="email" type="email" required autocomplete="username"></label><label>Password<input id="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form><p id="loginError" class="error"></p></section>
+    <section id="workspace" class="hidden">
+      <div class="notice"><b>Changes are never applied immediately.</b> Each submitted change enters the approval queue. Approving executes it against Shopify; inventory uses a compare-quantity check to reduce stale updates.</div>
+      <div class="toolbar"><h1>Shopify workspace</h1><button id="refresh" class="secondary">Refresh store data</button></div>
+      <p id="shopName" class="muted">Loading store data…</p>
+      <section class="panel"><h2>Inventory quantity</h2><form id="inventoryForm" class="form-grid"><label class="wide">Variant / inventory item<select id="inventoryVariant" required></select></label><label>Location<select id="inventoryLocation" required></select></label><label>Current available quantity<input id="currentQuantity" type="number" min="0" step="1" required></label><label>New available quantity<input id="newQuantity" type="number" min="0" max="1000000" step="1" required></label><div class="wide"><button>Queue inventory change</button></div></form></section>
+      <section class="panel"><h2>Product details</h2><form id="productForm" class="form-grid"><label class="wide">Product<select id="productSelect" required></select></label><label>New title<input id="productTitle" maxlength="255" placeholder="Leave blank to keep current"></label><label>Vendor<input id="productVendor" maxlength="255" placeholder="Leave blank to keep current"></label><label>Product type<input id="productType" maxlength="255" placeholder="Leave blank to keep current"></label><label class="wide">Description HTML<textarea id="productDescription" rows="3" placeholder="Leave blank to keep current"></textarea></label><div class="wide"><button>Queue product change</button></div></form></section>
+      <section class="panel"><h2>Variant details</h2><form id="variantForm" class="form-grid"><label class="wide">Variant<select id="variantSelect" required></select></label><label>Price<input id="variantPrice" inputmode="decimal" placeholder="Leave blank to keep current"></label><label>Compare-at price<input id="variantCompare" inputmode="decimal" placeholder="Blank keeps current; 0 clears"></label><label>SKU<input id="variantSku" maxlength="255" placeholder="Leave blank to keep current"></label><label>Barcode<input id="variantBarcode" maxlength="255" placeholder="Leave blank to keep current"></label><div class="wide"><button>Queue variant change</button></div></form></section>
+      <section class="panel"><div class="toolbar"><h2>Owner approval queue</h2><button id="refreshApprovals" class="secondary">Refresh queue</button></div><div id="approvals" class="cards"></div></section>
+      <p id="status" role="status" class="status"></p>
+    </section>
+  </main>
+</body>
+</html>
