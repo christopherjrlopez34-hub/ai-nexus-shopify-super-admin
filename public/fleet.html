@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080b12">
+  <title>NEXUS · Shopify Agent Fleet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500;600&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root{color-scheme:dark;--bg:#080b12;--panel:#111722;--line:#253044;--text:#edf2fa;--muted:#9aa8bc;--cyan:#62d9e8;--green:#73dda9;--amber:#f2c56e;--red:#ff8b91;--purple:#b7a4ff}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -10%,#172c42 0,transparent 35%),var(--bg);color:var(--text);font:14px 'DM Sans',sans-serif}.wrap{max-width:1180px;margin:auto;padding:28px 20px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:12px}.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(140deg,#1d8da2,#6558ba);display:grid;place-items:center;font-weight:800;font-size:19px}.brand h1{font-size:15px;letter-spacing:.08em;margin:0}.brand p,.muted{color:var(--muted);font-size:12px;margin:4px 0 0}.badge{display:inline-flex;border:1px solid #33515c;background:#122831;color:#a6e7ed;border-radius:99px;padding:6px 10px;font:10px 'DM Mono',monospace;text-transform:uppercase}.hero{display:flex;justify-content:space-between;align-items:end;gap:18px;margin:20px 0}.eyebrow{font:10px 'DM Mono',monospace;color:var(--cyan);letter-spacing:.14em;text-transform:uppercase}.hero h2{font-size:clamp(25px,4vw,36px);margin:7px 0}.hero p{color:var(--muted);margin:0;line-height:1.55}.btn{border:1px solid #35435a;background:#192335;color:var(--text);border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}.btn:hover{border-color:var(--cyan)}.btn.primary{background:#176476;border-color:#358d9f}.btn:disabled{opacity:.55;cursor:wait}.notice{border:1px solid #574c30;background:#211d14;color:#e3d19e;border-radius:11px;padding:12px 14px;line-height:1.55;font-size:12px;margin-bottom:18px}.notice.info{border-color:#2b4d59;background:#102127;color:#b9dbe0}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.agent{border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,#141b28,#10151f);padding:15px}.agenttop{display:flex;align-items:center;justify-content:space-between;gap:10px}.agent h3{font-size:14px;margin:12px 0 4px}.agent .role{font:10px 'DM Mono',monospace;color:var(--cyan);text-transform:uppercase}.agent p{font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0}.status{border-radius:99px;padding:4px 8px;background:#1a2934;color:#a8e1e6;font:9px 'DM Mono',monospace}.section{margin-top:24px}.sectionhead{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:10px}.sectionhead h2{font-size:18px;margin:0}.sectionhead p{font-size:11px;color:var(--muted);margin:5px 0 0}.tasks{display:grid;gap:10px}.task{border:1px solid var(--line);border-radius:12px;background:#101620;padding:14px}.tasktop{display:flex;align-items:center;justify-content:space-between;gap:10px}.task h3{font-size:14px;margin:10px 0 5px}.task p{font-size:12px;color:#c1cada;line-height:1.55;margin:5px 0}.task ul{padding-left:19px;color:var(--muted);font-size:11px;line-height:1.65}.severity{font:9px 'DM Mono',monospace;border-radius:99px;padding:4px 8px;text-transform:uppercase}.severity.info{background:#182733;color:#8ed7e2}.severity.watch{background:#302817;color:var(--amber)}.severity.high{background:#351b21;color:var(--red)}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.small{padding:7px 10px;font-size:10px}.empty{border:1px dashed #354158;padding:26px;text-align:center;border-radius:12px;color:var(--muted);font-size:12px}.hidden{display:none!important}.login{max-width:420px;margin:60px auto;padding:22px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}label{display:block;color:#bbc5d4;font-size:11px;margin:12px 0 5px}input{width:100%;padding:10px;background:#0a0e16;color:var(--text);border:1px solid #354158;border-radius:8px}.login button{margin-top:12px;width:100%}.runmeta{font:10px 'DM Mono',monospace;color:var(--muted)}footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:10px;line-height:1.6}@media(max-width:800px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.wrap{padding:18px 13px 40px}.grid{grid-template-columns:1fr}.top,.hero,.sectionhead{align-items:flex-start;flex-direction:column}.hero .btn{width:100%}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="top"><div class="brand"><div class="logo">N</div><div><h1>NEXUS // SHOPIFY AGENT FLEET</h1><p>Live store monitoring · owner-controlled operations</p></div></div><a class="btn" href="/">Shopify command center</a></header>
+    <section id="login" class="login"><div class="eyebrow">OWNER ACCESS</div><h2>Sign in to your store workspace</h2><p class="muted">Use the configured Supabase owner account. Shopify credentials remain server-side.</p><form id="loginForm"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><button class="btn primary" type="submit">Sign in</button><p id="loginError" class="muted" role="alert"></p></form></section>
+    <section id="workspace" class="hidden">
+      <section class="hero"><div><div class="eyebrow">Autonomous analysis · human-approved execution</div><h2>Department fleet</h2><p>Run a live, read-only Shopify scan. Agents create findings and review tasks; they cannot change products, inventory, prices, publish listings, or spend money.</p></div><button id="runScan" class="btn primary">▶ Run fleet scan</button></section>
+      <div class="notice info"><b>Approval gate:</b> Fleet findings are advisory and stored for owner review. To make a store change, prepare it in the main command center; every supported Shopify mutation still enters the existing owner approval queue and only executes after explicit approval.</div>
+      <div id="status" class="muted" role="status" aria-live="polite"></div>
+      <section class="section"><div class="sectionhead"><div><h2>Agents</h2><p>Specialists scan separate operational domains from the live catalog.</p></div><span id="lastRun" class="runmeta">NO SCAN YET</span></div><div id="agents" class="grid"></div></section>
+      <section class="section"><div class="sectionhead"><div><h2>Owner review queue</h2><p id="taskCount">No scan results yet.</p></div></div><div id="tasks" class="tasks"><div class="empty">Run a fleet scan to create live findings.</div></div></section>
+      <footer>Scans use the first 100 products and up to 100 variants per product. Inventory and cost visibility depend on configured Shopify scopes. Rule-based findings are not market research or a guarantee of correctness. A scan does not publish, update, purchase, message customers, or record revenue.</footer>
+    </section>
+  </main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const login = $('login'), workspace = $('workspace');
+  let apiBase = '';
+  let supabase;
+  async function init() {
+    const configResponse = await fetch('/api/config');
+    const config = await configResponse.json();
+    supabase = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) await showWorkspace();
+  }
+  async function api(path, options = {}) {
+    const { data: { session } } = await supabase.auth.getSession();
+    const response = await fetch(apiBase + path, { ...options, headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}), ...(options.headers || {}) } });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Request failed.');
+    return body;
+  }
+  function setStatus(message, error = false) { $('status').textContent = message; $('status').style.color = error ? 'var(--red)' : 'var(--muted)'; }
+  function element(tag, text, className) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; }
+  function renderAgents(agents, tasks) {
+    const host = $('agents'); host.replaceChildren();
+    for (const agent of agents) {
+      const card = element('article', undefined, 'agent');
+      const top = element('div', undefined, 'agenttop'); top.append(element('span', agent.id.replaceAll('-', ' ').toUpperCase(), 'role'), element('span', 'READ ONLY', 'status'));
+      card.append(top, element('h3', agent.name), element('p', agent.scope));
+      const pending = tasks.filter(task => task.department_id === agent.id && task.status === 'awaiting_review').length;
+      card.append(element('p', `${pending} task${pending === 1 ? '' : 's'} awaiting review`)); host.append(card);
+    }
+  }
+  function renderTasks(tasks, runs) {
+    const host = $('tasks'); host.replaceChildren();
+    const pending = tasks.filter(task => task.status === 'awaiting_review');
+    $('taskCount').textContent = `${pending.length} awaiting review · ${tasks.length} total recent tasks`;
+    const run = runs[0];
+    $('lastRun').textContent = run ? `${run.status.toUpperCase()} · ${new Date(run.created_at).toLocaleString()}` : 'NO SCAN YET';
+    if (!tasks.length) { host.append(element('div', 'Run a fleet scan to create live findings.', 'empty')); return; }
+    for (const task of tasks) {
+      const card = element('article', undefined, 'task');
+      const top = element('div', undefined, 'tasktop');
+      top.append(element('span', `${task.agent_name} · ${task.department_id.replaceAll('-', ' ')}`, 'role'), element('span', task.severity, `severity ${task.severity}`));
+      card.append(top, element('h3', task.title), element('p', task.summary), element('div', `${task.status.replaceAll('_', ' ').toUpperCase()} · ${new Date(task.created_at).toLocaleString()}`, 'runmeta'));
+      if (Array.isArray(task.evidence) && task.evidence.length) {
+        const list = document.createElement('ul'); for (const item of task.evidence) list.append(element('li', String(item))); card.append(list);
+      }
+      if (task.status === 'awaiting_review') {
+        const actions = element('div', undefined, 'actions');
+        for (const [decision, label] of [['reviewed', 'Mark reviewed'], ['dismissed', 'Dismiss']]) {
+          const button = element('button', label, 'btn small'); button.type = 'button'; button.addEventListener('click', async () => {
+            button.disabled = true;
+            try { await api(`/api/fleet/tasks/${encodeURIComponent(task.id)}/decide`, { method: 'POST', body: JSON.stringify({ decision }) }); await refresh(); setStatus(`Task ${decision}.`); }
+            catch (error) { button.disabled = false; setStatus(error.message, true); }
+          }); actions.append(button);
+        }
+        card.append(actions);
+      }
+      host.append(card);
+    }
+  }
+  async function refresh() { const data = await api('/api/fleet'); renderAgents(data.agents || [], data.tasks || []); renderTasks(data.tasks || [], data.runs || []); }
+  async function showWorkspace() { login.classList.add('hidden'); workspace.classList.remove('hidden'); await refresh(); }
+  $('loginForm').addEventListener('submit', async event => {
+    event.preventDefault(); $('loginError').textContent = '';
+    const { error } = await supabase.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
+    if (error) { $('loginError').textContent = error.message; return; }
+    try { await showWorkspace(); } catch (err) { $('loginError').textContent = err.message; }
+  });
+  $('runScan').addEventListener('click', async () => {
+    const button = $('runScan'); button.disabled = true; button.textContent = 'Scanning live Shopify data…'; setStatus('Agents are performing a read-only scan.');
+    try { const result = await api('/api/fleet/run', { method: 'POST', body: JSON.stringify({}) }); await refresh(); setStatus(`Scan complete: ${result.summary.products_checked} products checked across ${result.summary.departments_run} departments. ${result.summary.findings} departments reported findings.`); }
+    catch (error) { setStatus(error.message, true); }
+    finally { button.disabled = false; button.textContent = '▶ Run fleet scan'; }
+  });
+  init().catch(error => { login.classList.remove('hidden'); $('loginError').textContent = error.message; });
+})();
+</script>
+</body>
+</html>
