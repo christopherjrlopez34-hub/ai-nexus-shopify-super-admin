@@ -217,7 +217,12 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     await db.from("approval_requests").update({ status: "failed", error_message: message }).eq("id", item.id).eq("owner_id", owner);
     await audit(owner, "SHOPIFY_CHANGE_EXECUTION_FAILED", { approval_id: item.id, action_type: item.action_type, error: message });
-    return res.status(502).json({ error: message, status: "failed" });
+    const restricted = error instanceof ShopifyAccessRestrictedError;
+    return res.status(restricted ? 423 : 502).json({
+      error: message,
+      code: restricted ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_WRITE_FAILED",
+      status: "failed",
+    });
   }
 });
 
