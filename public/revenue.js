@@ -33,6 +33,7 @@
       ' COGS complete: ' + (data.orders_with_complete_costs || 0) + '/' + (data.order_count || 0) +
       ' orders; payment fees verified: ' + (data.orders_with_verified_fees || 0) + '/' + (data.order_count || 0) +
       '. Net profit remains uncalculated until operating expenses are reconciled.' +
+      ' Excluded non-paid/voided orders: ' + (data.excluded_non_paid_orders || 0) + '.' +
       (readCursor() ? ' Historical order sync is partial. Continue with “Sync older orders” to load the next page.' : '');
     const totals = data.currencies || [];
     $('revenueGross').textContent = totals.length === 1 ? money(totals[0].order_total, totals[0].currency) : (totals.length ? 'Multiple currencies' : '—');
