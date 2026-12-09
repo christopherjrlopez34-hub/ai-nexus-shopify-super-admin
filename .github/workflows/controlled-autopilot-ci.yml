@@ -23,8 +23,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install --no-package-lock
+      - name: Resolve dependencies for CI
+        run: |
+          npm install --package-lock-only --ignore-scripts
+          npm ci --ignore-scripts
       - name: Report dependency audit findings
         run: |
           npm audit --json > /tmp/npm-audit.json || true
