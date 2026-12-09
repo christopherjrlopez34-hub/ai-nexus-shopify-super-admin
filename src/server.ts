@@ -91,9 +91,20 @@ function ensureNoUserErrors(payload: any) {
   return payload;
 }
 
-async function audit(owner: string, action: string, details: Record<string, unknown>) {
-  const { error } = await db.from("audit_log").insert({ owner_id: owner, actor: "OWNER", action, details });
-  if (error) console.error("Audit write failed:", error.message);
+function configuredShopDomain(): string {
+  return process.env.SHOPIFY_STORE_DOMAIN!.replace(/^https?:\\/\\//i, "").replace(/\\/$/, "");
+}
+
+async function audit(owner: string, action: string, details: Record<string, unknown>, taskId?: string) {
+  const { error } = await db.from("nexus_audit_logs").insert({
+    task_id: taskId ?? null,
+    shop_domain: configuredShopDomain(),
+    actor: owner,
+    event_type: action,
+    mode: "LIVE",
+    details
+  });
+  if (error) console.error("Nexus audit write failed:", error.message);
 }
 
 app.get("/api/config", (_req, res) => res.json({ supabaseUrl: process.env.SUPABASE_URL, supabaseAnonKey: process.env.SUPABASE_ANON_KEY }));
@@ -127,23 +138,86 @@ function stableStringify(value: unknown): string {
 
 async function createApproval(owner: string, actionType: string, title: string, payload: Record<string, unknown>, res: Response) {
   const idempotencyKey = createHash("sha256").update(`${actionType}:${stableStringify(payload)}`).digest("hex");
-  const columns = "id,title,action_type,payload,status,created_at";
-  const { data: existing, error: lookupError } = await db.from("approval_requests")
-    .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).in("status", ["pending", "executing"]).maybeSingle();
-  if (lookupError) return res.status(500).json({ error: "Could not check for an existing approval. Verify the latest database migration." });
-  if (existing) return res.status(200).json({ approval: existing, deduplicated: true });
+  const shopDomain = configuredShopDomain();
+  const taskPayload = { ...payload, approval_title: title };
+  let task: { id: string; idempotency_key: string } | null = null;
 
-  const { data, error } = await db.from("approval_requests")
-    .insert({ owner_id: owner, action_type: actionType, title, payload, status: "pending", idempotency_key: idempotencyKey })
-    .select(columns).single();
-  if (error) {
-    const { data: raced } = await db.from("approval_requests")
-      .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).in("status", ["pending", "executing"]).maybeSingle();
-    if (raced) return res.status(200).json({ approval: raced, deduplicated: true });
-    return res.status(500).json({ error: "Could not queue approval. Apply the latest migration and check server configuration." });
+  const { data: insertedTask, error: taskInsertError } = await db.from("nexus_tasks")
+    .insert({
+      shop_domain: shopDomain,
+      department: "Operations",
+      action_type: actionType,
+      mode: "LIVE",
+      status: "AWAITING_APPROVAL",
+      requires_approval: true,
+      idempotency_key: idempotencyKey,
+      payload: taskPayload,
+      owner_user_id: owner
+    })
+    .select("id,idempotency_key")
+    .single();
+
+  if (taskInsertError) {
+    const { data: existingTask, error: lookupError } = await db.from("nexus_tasks")
+      .select("id,idempotency_key")
+      .eq("owner_user_id", owner)
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
+    if (lookupError || !existingTask) {
+      console.error("Nexus task creation failed:", taskInsertError.message);
+      return res.status(500).json({ error: "Could not create the approval task in the existing Nexus queue." });
+    }
+    task = existingTask;
+  } else {
+    task = insertedTask;
   }
-  await audit(owner, "SHOPIFY_CHANGE_QUEUED", { approval_id: data.id, action_type: actionType, title });
-  return res.status(201).json({ approval: data, deduplicated: false });
+
+  const { data: existingApproval, error: approvalLookupError } = await db.from("nexus_approvals")
+    .select("id,task_id,decision,proposed_diff,created_at")
+    .eq("task_id", task.id)
+    .maybeSingle();
+  if (approvalLookupError) return res.status(500).json({ error: "Could not check the existing Nexus approval." });
+  if (existingApproval) {
+    const diff = existingApproval.proposed_diff as Record<string, unknown>;
+    return res.status(200).json({
+      approval: {
+        id: existingApproval.id, task_id: task.id, title: diff.title || title,
+        action_type: diff.action_type || actionType, payload: diff.payload || payload,
+        status: String(existingApproval.decision).toLowerCase(), created_at: existingApproval.created_at
+      },
+      deduplicated: true
+    });
+  }
+
+  const proposedDiff = { action_type: actionType, title, payload };
+  const { data: approval, error: approvalInsertError } = await db.from("nexus_approvals")
+    .insert({
+      task_id: task.id,
+      shop_domain: shopDomain,
+      decision: "PENDING",
+      proposed_diff: proposedDiff
+    })
+    .select("id,task_id,decision,created_at")
+    .single();
+
+  if (approvalInsertError) {
+    const { data: raced } = await db.from("nexus_approvals")
+      .select("id,task_id,decision,created_at")
+      .eq("task_id", task.id)
+      .maybeSingle();
+    if (raced) return res.status(200).json({
+      approval: { id: raced.id, task_id: task.id, title, action_type: actionType, payload, status: String(raced.decision).toLowerCase(), created_at: raced.created_at },
+      deduplicated: true
+    });
+    console.error("Nexus approval insert failed:", approvalInsertError.message);
+    return res.status(500).json({ error: "Task was saved, but its approval record could not be created. Inspect the Nexus task before retrying." });
+  }
+
+  await audit(owner, "SHOPIFY_CHANGE_QUEUED", { approval_id: approval.id, action_type: actionType, title }, task.id);
+  return res.status(201).json({
+    approval: { id: approval.id, task_id: task.id, title, action_type: actionType, payload, status: "pending", created_at: approval.created_at },
+    deduplicated: false
+  });
 }
 app.post("/api/approvals/inventory", verifyOwner, async (req: OwnerRequest, res) => {
   const parsed = inventorySchema.safeParse(req.body);
@@ -163,9 +237,38 @@ app.post("/api/approvals/variant", verifyOwner, async (req: OwnerRequest, res) =
 });
 
 app.get("/api/approvals", verifyOwner, async (req: OwnerRequest, res) => {
-  const { data, error } = await db.from("approval_requests").select("id,title,action_type,payload,status,execution_result,error_message,created_at,decided_at").eq("owner_id", ownerId(req)).order("created_at", { ascending: false }).limit(100);
-  if (error) return res.status(500).json({ error: "Could not load approval queue." });
-  res.json({ approvals: data ?? [] });
+  const { data: approvals, error } = await db.from("nexus_approvals")
+    .select("id,task_id,decision,proposed_diff,reviewer_note,decided_by,decided_at,created_at")
+    .eq("shop_domain", configuredShopDomain())
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) return res.status(500).json({ error: "Could not load the existing Nexus approval queue." });
+  const taskIds = (approvals ?? []).map(item => item.task_id);
+  const { data: tasks, error: taskError } = taskIds.length
+    ? await db.from("nexus_tasks").select("id,owner_user_id,status,last_error,quality_report,created_at").in("id", taskIds).eq("owner_user_id", ownerId(req))
+    : { data: [], error: null };
+  if (taskError) return res.status(500).json({ error: "Could not load approval task details." });
+  const taskMap = new Map((tasks ?? []).map(task => [task.id, task]));
+  const rows = (approvals ?? []).filter(item => taskMap.has(item.task_id)).map(item => {
+    const diff = (item.proposed_diff || {}) as Record<string, any>;
+    const task = taskMap.get(item.task_id);
+    const taskStatus = task?.status;
+    const status = taskStatus === "EXECUTING" ? "executing"
+      : taskStatus === "SUCCEEDED" ? "approved"
+      : taskStatus === "FAILED" ? "failed"
+      : taskStatus === "BLOCKED_REVIEW" ? "rejected"
+      : String(item.decision).toLowerCase();
+    return {
+      id: item.id, task_id: item.task_id,
+      title: diff.title || diff.action_type || "Shopify change",
+      action_type: diff.action_type || "SHOPIFY_CHANGE",
+      payload: diff.payload || {},
+      status, error_message: task?.last_error || null,
+      execution_result: task?.quality_report || null,
+      created_at: item.created_at, decided_at: item.decided_at
+    };
+  });
+  res.json({ approvals: rows });
 });
 
 async function executeApproval(actionType: string, payload: any) {
@@ -202,27 +305,65 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   const parsed = decisionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Decision must be approved or rejected." });
   const owner = ownerId(req);
-  const { data: item, error } = await db.from("approval_requests").update({ status: parsed.data.decision === "approved" ? "executing" : "rejected", decided_at: new Date().toISOString(), decided_by: owner }).eq("id", req.params.id).eq("owner_id", owner).eq("status", "pending").select("*").maybeSingle();
+  const decision = parsed.data.decision === "approved" ? "APPROVED" : "REJECTED";
+  const { data: item, error } = await db.from("nexus_approvals")
+    .update({ decision, decided_at: new Date().toISOString(), decided_by: owner })
+    .eq("id", req.params.id)
+    .eq("shop_domain", configuredShopDomain())
+    .eq("decision", "PENDING")
+    .select("id,task_id,shop_domain,proposed_diff")
+    .maybeSingle();
   if (error || !item) return res.status(409).json({ error: "Approval is already processed or was not found." });
-  if (parsed.data.decision === "rejected") {
-    await audit(owner, "SHOPIFY_CHANGE_REJECTED", { approval_id: item.id, action_type: item.action_type });
+
+  const { data: task, error: taskReadError } = await db.from("nexus_tasks")
+    .select("id,idempotency_key,action_type,owner_user_id")
+    .eq("id", item.task_id).eq("owner_user_id", owner).maybeSingle();
+  if (taskReadError || !task) return res.status(404).json({ error: "The associated owner task was not found." });
+
+  const diff = (item.proposed_diff || {}) as Record<string, any>;
+  const actionType = String(diff.action_type || task.action_type);
+  const payload = (diff.payload || {}) as Record<string, unknown>;
+
+  if (decision === "REJECTED") {
+    await db.from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Owner rejected this proposed Shopify change.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+    await audit(owner, "SHOPIFY_CHANGE_REJECTED", { approval_id: item.id, action_type: actionType }, task.id);
     return res.json({ ok: true, status: "rejected" });
   }
+
+  const { data: claimed, error: claimError } = await db.from("nexus_tasks")
+    .update({ status: "EXECUTING", updated_at: new Date().toISOString() })
+    .eq("id", task.id).eq("owner_user_id", owner).eq("status", "AWAITING_APPROVAL")
+    .select("id").maybeSingle();
+  if (claimError || !claimed) return res.status(409).json({ error: "The task is no longer awaiting approval; no Shopify action was started." });
+
   try {
-    const result = await executeApproval(item.action_type, item.payload);
-    const { error: updateError } = await db.from("approval_requests").update({ status: "approved", execution_result: result }).eq("id", item.id).eq("owner_id", owner);
-    if (updateError) throw new Error("Shopify accepted the change, but saving its result failed. Check Shopify before retrying.");
-    await audit(owner, "SHOPIFY_CHANGE_APPROVED_AND_EXECUTED", { approval_id: item.id, action_type: item.action_type, result });
-    return res.json({ ok: true, status: "approved", result });
+    const result = await executeApproval(actionType, payload);
+    const completedAt = new Date().toISOString();
+    const { error: taskUpdateError } = await db.from("nexus_tasks")
+      .update({ status: "SUCCEEDED", quality_report: { execution_result: result, completed_at: completedAt, external_actions_performed: true }, last_error: null, updated_at: completedAt })
+      .eq("id", task.id).eq("owner_user_id", owner);
+    if (taskUpdateError) throw new Error("Shopify accepted the change, but the Nexus task result could not be saved. Check Shopify before retrying.");
+    const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
+      idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
+      mode: "LIVE", outcome_status: "SUCCEEDED", result_summary: { action_type: actionType, result },
+      executed_at: completedAt
+    }, { onConflict: "idempotency_key" });
+    if (ledgerError) console.error("Nexus execution ledger write failed:", ledgerError.message);
+    await audit(owner, "SHOPIFY_CHANGE_APPROVED_AND_EXECUTED", { approval_id: item.id, action_type: actionType, result, ledger_saved: !ledgerError }, task.id);
+    return res.json({ ok: true, status: "approved", result, ledger_saved: !ledgerError });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Shopify update failed.";
-    await db.from("approval_requests").update({ status: "failed", error_message: message }).eq("id", item.id).eq("owner_id", owner);
-    await audit(owner, "SHOPIFY_CHANGE_EXECUTION_FAILED", { approval_id: item.id, action_type: item.action_type, error: message });
+    const failedAt = new Date().toISOString();
+    await db.from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: failedAt }).eq("id", task.id).eq("owner_user_id", owner);
+    const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
+      idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
+      mode: "LIVE", outcome_status: "FAILED", result_summary: { action_type: actionType, error: message },
+      executed_at: failedAt
+    }, { onConflict: "idempotency_key" });
+    await audit(owner, "SHOPIFY_CHANGE_EXECUTION_FAILED", { approval_id: item.id, action_type: actionType, error: message, ledger_saved: !ledgerError }, task.id);
     const restricted = error instanceof ShopifyAccessRestrictedError;
     return res.status(restricted ? 423 : 502).json({
-      error: message,
-      code: restricted ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_WRITE_FAILED",
-      status: "failed",
+      error: message, code: restricted ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_WRITE_FAILED", status: "failed"
     });
   }
 });
