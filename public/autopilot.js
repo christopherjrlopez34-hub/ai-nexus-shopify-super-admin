@@ -113,8 +113,11 @@
       title.textContent = task.action_type;
       const meta = document.createElement('div');
       meta.className = 'approval-meta';
-      const agent = agents.find(a => a.agent_key === task.agent_key);
-      meta.textContent = `${task.department} · ${agent?.agent_name || 'Unassigned'} · ${task.mode} · ${task.status} · ${new Date(task.created_at).toLocaleString()}`;
+      const payload = task.payload || {};
+      const taskAgentKey = task.agent_key || payload.agent_key;
+      const agent = agents.find(a => a.agent_key === taskAgentKey);
+      const agentName = agent?.agent_name || payload.assigned_agent_name || 'Unassigned';
+      meta.textContent = `${task.department} · ${agentName} · ${task.mode} · ${task.status} · ${new Date(task.created_at).toLocaleString()}`;
       titleWrap.append(title, meta);
       const badge = document.createElement('span');
       badge.className = 'status-chip';
@@ -122,7 +125,6 @@
       head.append(titleWrap, badge);
       card.append(head);
 
-      const payload = task.payload || {};
       const description = document.createElement('p');
       description.className = 'agent-result';
       description.textContent = payload.description || 'No task description supplied.';
@@ -167,7 +169,7 @@
         run.addEventListener('click', async () => {
           run.disabled = true;
           try {
-            say('Generating and saving a safe template draft…');
+            say('Generating and saving a safe Gemini draft…');
             await edge('nexus-run-simulated-task', 'POST', { task_id: task.id });
             await load();
             say('Gemini AI draft saved for review. No Shopify write or external action was performed.');
@@ -191,13 +193,13 @@
     const providerStatus = $('aiProviderStatus');
     const providerDetail = $('aiProviderDetail');
     const providerNotice = $('aiProviderNotice');
-    if (providerStatus) providerStatus.textContent = provider.configured ? 'GEMINI READY' : 'KEY REQUIRED';
+    if (providerStatus) providerStatus.textContent = provider.configured ? 'KEY SET' : 'KEY REQUIRED';
     if (providerDetail) providerDetail.textContent = provider.configured
-      ? `${provider.model || 'Gemini model'} · draft-only`
+      ? `${provider.model || 'Gemini model'} · key present; model test required`
       : 'Add GEMINI_API_KEY to Supabase Edge Function secrets';
     if (providerNotice) providerNotice.textContent = provider.configured
-      ? `Gemini ${provider.model || ''} is configured. Agents can generate AI drafts; live Shopify changes remain owner-approved.`
-      : 'Gemini is selected but not connected yet. Add GEMINI_API_KEY to Supabase Edge Function secrets. Agent tasks remain saved; draft generation will be unavailable until the key is configured.';
+      ? `Gemini ${provider.model || ''} has an API key configured. Run an authenticated task to verify model access; live Shopify changes remain owner-approved.`
+      : 'Gemini API key is not configured. Add GEMINI_API_KEY to Supabase Edge Function secrets. Tasks can still be saved; AI draft generation will remain unavailable.';
     renderAgents();
     renderTasks();
     const agentCount = $('agentCount');
