@@ -112,12 +112,12 @@
               <label>Priority<select id="taskPriority"><option>Normal</option><option>High</option><option>Critical</option><option>Low</option></select></label>
               <label>Deadline<input id="taskDeadline" type="date"></label>
               <label class="wide">Task details<textarea id="taskDescription" rows="3" required maxlength="1200" placeholder="Describe the work and expected deliverable."></textarea></label>
-              <div class="form-end wide"><span class="muted">Boss AI is recorded as supervisor metadata; automated AI orchestration is not yet active.</span><button class="button primary" type="submit">Save task to queue</button></div>
+              <div class="form-end wide"><span class="muted">Boss AI supervises structured AI drafts. Publishing, customer-facing, financial and external actions wait in the Owner Approval Airlock.</span><button class="button primary" type="submit">Save task to queue</button></div>
             </form>
           </article>
           <div id="taskQueue" class="approval-list"><p class="empty">Sign in to load persisted tasks.</p></div>
         </section>
-        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval. Agent tasks generate Gemini drafts only after API access is verified. AI output is not verified business fact.</footer>
+        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval. Agent tasks generate structured Gemini drafts through Supabase Edge Functions. External actions require owner approval; AI output is not verified business fact.</footer>
       </div>
     </main>
   </div>
