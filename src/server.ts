@@ -13,7 +13,8 @@ for (const key of required) if (!process.env[key]) throw new Error(`Missing requ
 const app = express();
 const port = Number(process.env.PORT || 8787);
 const apiVersion = process.env.SHOPIFY_API_VERSION || "2026-10";
-if (!/^20\d{2}-(01|04|07|10)$/.test(apiVersion)) throw new Error("SHOPIFY_API_VERSION must be a stable YYYY-MM version.");
+const supportedShopifyApiVersions = new Set(["2026-01", "2026-04", "2026-07", "2026-10"]);
+if (!supportedShopifyApiVersions.has(apiVersion)) throw new Error(`SHOPIFY_API_VERSION ${apiVersion} is not supported for production. Use a currently supported stable version.`);
 const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const authClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
 
