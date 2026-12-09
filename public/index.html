@@ -69,9 +69,9 @@
             <article class="metric"><span>ACTIVE AGENT RECORDS</span><strong id="agentCount">—</strong><small>Loaded from Supabase</small></article>
             <article class="metric"><span>PERSISTED TASKS</span><strong id="taskCount">—</strong><small>Loaded from the task queue</small></article>
             <article class="metric"><span>SAFE-MODE TASKS</span><strong id="simulatedCount">—</strong><small>No live Shopify changes</small></article>
-            <article class="metric"><span>AI MODEL EXECUTION</span><strong>BLOCKED</strong><small>Last recorded provider error: no API credits</small></article>
+            <article class="metric"><span>AI PROVIDER</span><strong id="aiProviderStatus">CHECKING</strong><small id="aiProviderDetail">Verifying Supabase Gemini secret</small></article>
           </div>
-          <div class="notice"><b>Safe-mode limitation:</b> the existing task runner currently produces rule-based template drafts, not genuine AI-model output. No agent is represented as running autonomously here.</div>
+          <div id="aiProviderNotice" class="notice"><b>Draft-only AI:</b> Gemini runs only after its server-side API key is configured. AI drafts never publish products or change Shopify data.</div>
           <div id="agentGrid" class="agent-grid"><p class="empty">Sign in to load the registered agent records.</p></div>
         </section>
 
