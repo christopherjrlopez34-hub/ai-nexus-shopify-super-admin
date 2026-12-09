@@ -348,6 +348,21 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     .select("id").maybeSingle();
   if (claimError || !claimed) return res.status(409).json({ error: "The task is no longer awaiting approval; no Shopify action was started." });
 
+  const { error: executionClaimError } = await db.from("nexus_execution_claims").insert({
+    idempotency_key: task.idempotency_key,
+    task_id: task.id,
+    shop_domain: item.shop_domain,
+    mode: "LIVE",
+    claimed_by: owner,
+    claim_state: "CLAIMED"
+  });
+  if (executionClaimError) {
+    const message = "A live execution claim already exists or could not be recorded. No Shopify action was started.";
+    await db.from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+    await audit(owner, "SHOPIFY_CHANGE_BLOCKED_DUPLICATE_CLAIM", { approval_id: item.id, action_type: actionType }, task.id);
+    return res.status(409).json({ error: message, status: "failed" });
+  }
+
   try {
     const result = await executeApproval(actionType, payload);
     const completedAt = new Date().toISOString();
@@ -355,6 +370,9 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
       .update({ status: "SUCCEEDED", quality_report: { execution_result: result, completed_at: completedAt, external_actions_performed: true }, last_error: null, updated_at: completedAt })
       .eq("id", task.id).eq("owner_user_id", owner);
     if (taskUpdateError) throw new Error("Shopify accepted the change, but the Nexus task result could not be saved. Check Shopify before retrying.");
+    const { error: claimCompleteError } = await db.from("nexus_execution_claims")
+      .update({ claim_state: "COMPLETED", resolved_at: completedAt })
+      .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
     const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
       idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
       mode: "LIVE", outcome_status: "SUCCEEDED", result_summary: { action_type: actionType, result },
@@ -366,6 +384,9 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   } catch (error) {
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     const failedAt = new Date().toISOString();
+    await db.from("nexus_execution_claims")
+      .update({ claim_state: "UNKNOWN", resolved_at: failedAt })
+      .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
     await db.from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: failedAt }).eq("id", task.id).eq("owner_user_id", owner);
     const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
       idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
