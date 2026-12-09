@@ -429,7 +429,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     .select("idempotency_key,claim_state")
     .eq("idempotency_key", task.idempotency_key)
     .maybeSingle();
-  let executionClaimError = priorClaimError;
+  let executionClaimError: Error | null = priorClaimError ? new Error(priorClaimError.message) : null;
   if (!executionClaimError && priorClaim?.claim_state === "RELEASED") {
     const { data: reclaimed, error } = await db.from("nexus_execution_claims")
       .update({ claim_state: "CLAIMED", claimed_by: owner, claimed_at: new Date().toISOString(), resolved_at: null })
@@ -437,7 +437,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
       .eq("claim_state", "RELEASED")
       .select("idempotency_key")
       .maybeSingle();
-    executionClaimError = error || (!reclaimed ? new Error("Execution claim was not available for retry.") : null);
+    executionClaimError = error ? new Error(error.message) : (!reclaimed ? new Error("Execution claim was not available for retry.") : null);
   } else if (!executionClaimError && !priorClaim) {
     const { error } = await db.from("nexus_execution_claims").insert({
       idempotency_key: task.idempotency_key,
@@ -447,7 +447,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
       claimed_by: owner,
       claim_state: "CLAIMED"
     });
-    executionClaimError = error;
+    executionClaimError = error ? new Error(error.message) : null;
   } else if (!executionClaimError) {
     executionClaimError = new Error("A prior live execution claim exists and is not retryable.");
   }
