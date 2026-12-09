@@ -1,6 +1,6 @@
 # NEXUS Shopify Command Center
 
-Live Shopify dashboard with owner-approved inventory, product, and variant edits. No demo or simulated operations.
+Live Shopify dashboard with owner-approved inventory, product, and variant edits. AI Fleet tasks are draft-only until Gemini credentials are configured; no simulated revenue or live AI execution is represented as real.
 
 ## Setup
 
