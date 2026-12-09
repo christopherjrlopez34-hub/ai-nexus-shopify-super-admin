@@ -187,6 +187,17 @@
     const data = await edge('nexus-safe-queue', 'GET');
     agents = data.agents || [];
     tasks = data.tasks || [];
+    const provider = data.ai_provider || {};
+    const providerStatus = $('aiProviderStatus');
+    const providerDetail = $('aiProviderDetail');
+    const providerNotice = $('aiProviderNotice');
+    if (providerStatus) providerStatus.textContent = provider.configured ? 'GEMINI READY' : 'KEY REQUIRED';
+    if (providerDetail) providerDetail.textContent = provider.configured
+      ? `${provider.model || 'Gemini model'} · draft-only`
+      : 'Add GEMINI_API_KEY to Supabase Edge Function secrets';
+    if (providerNotice) providerNotice.textContent = provider.configured
+      ? `Gemini ${provider.model || ''} is configured. Agents can generate AI drafts; live Shopify changes remain owner-approved.`
+      : 'Gemini is selected but not connected yet. Add GEMINI_API_KEY to Supabase Edge Function secrets. Agent tasks remain saved; draft generation will be unavailable until the key is configured.';
     renderAgents();
     renderTasks();
     const agentCount = $('agentCount');
