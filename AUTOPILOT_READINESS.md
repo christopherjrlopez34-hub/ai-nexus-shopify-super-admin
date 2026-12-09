@@ -50,7 +50,7 @@ This audit inspected the repository source, Supabase public-table metadata and r
 ## Changes in this branch
 
 - Fixed approval status formatting and added a configuration-response guard in `public/app.js`.
-- Added `public/autopilot.js`, which reads the existing agent registry and task queue, creates persistent safe-mode tasks with existing agent IDs, and can invoke the existing template-only runner.
+- Added `public/autopilot.js`, which reads the existing agent registry and task queue, creates persistent safe-mode tasks with existing agent IDs, and invokes the Gemini draft-only Edge Function for selected agents. The runner resolves agent assignments from saved task payloads as well as the task row.
 - Added AI Fleet and Task Queue sections to `public/index.html`.
 - Added responsive styling for the new sections.
 - Updated `nexus-safe-queue` to return saved task payload, quality report, error, and agent status fields.
@@ -58,6 +58,9 @@ This audit inspected the repository source, Supabase public-table metadata and r
 - Added the Gemini Edge Function source to version control and pinned its Supabase JS import to `2.120.0`.
 - Added `SUPABASE_GEMINI_SETUP.md` with secure secret-configuration instructions and Auth hardening steps.
 - Updated the task UI to label Gemini-generated drafts accurately.
+- Fixed agent identity resolution so the selected agent's database mission and role are supplied to Gemini even when the task RPC stores the agent key in the JSON payload.
+- Changed provider status from `GEMINI READY` to `KEY SET`; key presence is not treated as proof of successful Gemini authentication or model access.
+- Updated the dashboard notice to distinguish a configured key from a verified model call.
 - Revoked authenticated SELECT on internal audit, execution-ledger, and inventory-job tables; RLS remains enabled and service-role backend access remains available.
 - GitHub Actions run 33 passed server type-check, browser JavaScript syntax, and Deno lint/type-check for both Edge Functions.
 - Draft pull request #3 is open against `main`; it has not been merged.
@@ -77,4 +80,4 @@ This audit inspected the repository source, Supabase public-table metadata and r
 
 ## Safety boundary
 
-This branch is a development change. The Gemini draft runner is deployed but cannot authenticate until `GEMINI_API_KEY` is added to Supabase secrets. It does not register Shopify webhooks, add revenue records, run a scheduler, or make Shopify mutations.
+This branch is a development change. The Gemini draft runner requires `GEMINI_API_KEY` in Supabase secrets and one successful owner-authenticated task before provider access can be considered verified. It does not register Shopify webhooks, add revenue records, run a scheduler, or make Shopify mutations.
