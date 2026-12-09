@@ -21,17 +21,33 @@
   function render(data) {
     const host = $('revenueRows'); host.replaceChildren();
     $('revenueOrders').textContent = String(data.order_count || 0);
-    $('revenueProfit').textContent = 'NOT VERIFIED';
-    $('revenueWarning').textContent = data.profit_reason || 'Profit is withheld until all required cost and fee inputs are verified.';
+    const singleCurrency = (data.currencies || []).length === 1 ? data.currencies[0] : null;
+    $('revenueProfit').textContent = singleCurrency && singleCurrency.contribution_after_variable_costs != null
+      ? money(singleCurrency.contribution_after_variable_costs, singleCurrency.currency)
+      : 'INCOMPLETE';
+    $('revenueWarning').textContent = (data.profit_reason || 'Net profit is not calculated.') +
+      ' COGS complete: ' + (data.orders_with_complete_costs || 0) + '/' + (data.order_count || 0) +
+      ' orders; payment fees verified: ' + (data.orders_with_verified_fees || 0) + '/' + (data.order_count || 0) +
+      '. Net profit remains uncalculated until operating expenses are reconciled.';
     const totals = data.currencies || [];
     $('revenueGross').textContent = totals.length === 1 ? money(totals[0].order_total, totals[0].currency) : (totals.length ? 'Multiple currencies' : '—');
     $('revenueCurrent').textContent = totals.length === 1 ? money(totals[0].current_total, totals[0].currency) : (totals.length ? 'Multiple currencies' : '—');
     (data.records || []).forEach(row => {
       const tr = document.createElement('tr'); const meta = row.metadata || {};
-      const values = [meta.order_name || row.external_ref || 'Shopify order', new Date(row.recorded_at).toLocaleString(), money(row.gross_amount, row.currency_code), money(row.net_amount, row.currency_code), meta.refund_amount == null ? 'Not supplied' : money(meta.refund_amount, row.currency_code), 'Fees / COGS unverified'];
+      const breakdown = row.profit_breakdown || {};
+      const values = [
+        meta.order_name || row.external_ref || 'Shopify order',
+        new Date(row.recorded_at).toLocaleString(),
+        money(row.gross_amount, row.currency_code),
+        money(row.net_amount, row.currency_code),
+        meta.refund_amount == null ? 'Not supplied' : money(meta.refund_amount, row.currency_code),
+        meta.fees_verified ? money(row.fees_amount, row.currency_code) : 'Not verified',
+        meta.cogs_verified ? 'Verified' : 'Missing',
+        breakdown.contribution_after_variable_costs == null ? 'Incomplete' : money(breakdown.contribution_after_variable_costs, row.currency_code)
+      ];
       values.forEach(value => { const td = document.createElement('td'); td.textContent = value; tr.append(td); }); host.append(tr);
     });
-    if (!host.children.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'empty'; td.textContent = 'No verified Shopify order records have been reconciled yet.'; tr.append(td); host.append(tr); }
+    if (!host.children.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 8; td.className = 'empty'; td.textContent = 'No verified Shopify order records have been reconciled yet.'; tr.append(td); host.append(tr); }
     say('Showing ' + (data.order_count || 0) + ' verified Shopify order records. Profit remains withheld.');
   }
   function renderCosts(costs) {
