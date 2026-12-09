@@ -447,10 +447,20 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
   const costMap = new Map((costRows ?? []).map(row => [row.variant_id, row]));
   let ordersWithCompleteCosts = 0;
   let ordersMissingCosts = 0;
-  const totals = new Map<string, { orders: number; order_total: number; current_total: number; refunds: number; discounts: number }>();
-  for (const row of verified) {
+  let ordersWithVerifiedFees = 0;
+  let ordersMissingFees = 0;
+  const totals = new Map<string, {
+    orders: number; order_total: number; current_total: number; refunds: number; discounts: number;
+    merchandise_sales: number; gross_profit: number; gross_profit_complete: boolean;
+    contribution: number; contribution_complete: boolean;
+  }>();
+  const enrichedRecords = verified.map(row => {
     const currency = String(row.currency_code || "USD").trim();
-    const current = totals.get(currency) || { orders: 0, order_total: 0, current_total: 0, refunds: 0, discounts: 0 };
+    const current = totals.get(currency) || {
+      orders: 0, order_total: 0, current_total: 0, refunds: 0, discounts: 0,
+      merchandise_sales: 0, gross_profit: 0, gross_profit_complete: true,
+      contribution: 0, contribution_complete: true
+    };
     const metadata = (row.metadata || {}) as Record<string, any>;
     current.orders += 1;
     current.order_total += Number(row.gross_amount || 0);
@@ -458,23 +468,74 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     current.refunds += Number(metadata.refund_amount || 0);
     current.discounts += Number(metadata.discount_amount || 0);
     const lines = Array.isArray(metadata.line_items) ? metadata.line_items : [];
-    const allCostsKnown = lines.length > 0 && lines.every((line: any) => line.variant_id && costMap.has(line.variant_id));
-    if (allCostsKnown) ordersWithCompleteCosts += 1;
-    else ordersMissingCosts += 1;
+    const activeLines = lines.filter((line: any) => Number(line.current_quantity || 0) > 0);
+    const allCostsKnown = activeLines.length > 0 && activeLines.every((line: any) => {
+      const cost = line.variant_id ? costMap.get(line.variant_id) : null;
+      return Boolean(cost && cost.currency_code === currency);
+    });
+    const merchandiseSales = activeLines.every((line: any) => Number.isFinite(Number(line.merchandise_revenue)))
+      ? activeLines.reduce((sum: number, line: any) => sum + Number(line.merchandise_revenue || 0), 0) : null;
+    let landedCogs = 0;
+    let variableCosts = 0;
+    if (allCostsKnown) {
+      for (const line of activeLines) {
+        const cost = costMap.get(line.variant_id)!;
+        const quantity = Number(line.current_quantity || 0);
+        landedCogs += Number(cost.cogs_landed || 0) * quantity;
+        variableCosts += (Number(cost.cogs_landed || 0) + Number(cost.shipping_cost || 0) + Number(cost.packaging_cost || 0)) * quantity;
+      }
+      ordersWithCompleteCosts += 1;
+    } else {
+      ordersMissingCosts += 1;
+      current.gross_profit_complete = false;
+      current.contribution_complete = false;
+    }
+    if (metadata.fees_verified === true) ordersWithVerifiedFees += 1;
+    else { ordersMissingFees += 1; current.contribution_complete = false; }
+    if (merchandiseSales !== null) {
+      current.merchandise_sales += merchandiseSales;
+      if (allCostsKnown) current.gross_profit += merchandiseSales - landedCogs;
+      else current.gross_profit_complete = false;
+      if (allCostsKnown && metadata.fees_verified === true) {
+        current.contribution += merchandiseSales - variableCosts - Number(row.fees_amount || 0);
+      } else current.contribution_complete = false;
+    } else {
+      current.gross_profit_complete = false;
+      current.contribution_complete = false;
+    }
     totals.set(currency, current);
-  }
+    return {
+      ...row,
+      metadata: { ...metadata, cogs_verified: allCostsKnown, merchandise_sales: merchandiseSales },
+      profit_breakdown: {
+        gross_profit: allCostsKnown && merchandiseSales !== null ? merchandiseSales - landedCogs : null,
+        contribution_after_variable_costs: allCostsKnown && metadata.fees_verified === true && merchandiseSales !== null
+          ? merchandiseSales - variableCosts - Number(row.fees_amount || 0) : null,
+        payment_fees_verified: metadata.fees_verified === true
+      }
+    };
+  });
+  const currencySummaries = Array.from(totals.entries()).map(([currency, values]) => ({
+    currency, ...values,
+    gross_profit: values.gross_profit_complete ? values.gross_profit : null,
+    contribution_after_variable_costs: values.contribution_complete ? values.contribution : null
+  }));
   res.json({
     source: "verified Shopify order records",
     order_count: verified.length,
-    currencies: Array.from(totals.entries()).map(([currency, values]) => ({ currency, ...values })),
-    profit_status: "INCOMPLETE",
-    profit_reason: "Payment processing fees are not reconciled. Entered unit costs are tracked separately, but net profit remains withheld until refunds, fees, taxes, and cost allocation are reconciled.",
-    fees_verified: false,
+    currencies: currencySummaries,
+    gross_profit_status: ordersMissingCosts === 0 && verified.length > 0 ? "COSTS_COMPLETE" : "INCOMPLETE",
+    contribution_status: ordersMissingCosts === 0 && ordersMissingFees === 0 && verified.length > 0 ? "COSTS_AND_FEES_COMPLETE" : "INCOMPLETE",
+    net_profit_status: "NOT_CALCULATED",
+    profit_reason: "Net profit is not calculated because overhead, marketing spend, subscriptions, taxes payable, and other operating expenses are not fully reconciled.",
+    fees_verified: verified.length > 0 && ordersMissingFees === 0,
     cogs_verified: verified.length > 0 && ordersMissingCosts === 0,
     orders_with_complete_costs: ordersWithCompleteCosts,
     orders_missing_costs: ordersMissingCosts,
+    orders_with_verified_fees: ordersWithVerifiedFees,
+    orders_missing_fees: ordersMissingFees,
     saved_unit_cost_records: costRows?.length ?? 0,
-    records: verified
+    records: enrichedRecords
   });
 });
 
@@ -488,7 +549,11 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
           currentTotalPriceSet { shopMoney { amount currencyCode } }
           totalRefundedSet { shopMoney { amount currencyCode } }
           totalDiscountsSet { shopMoney { amount currencyCode } }
-          lineItems(first: 100) { edges { node { quantity variant { id sku } } } }
+          transactions { kind status gateway fees { amount { amount currencyCode } } }
+          lineItems(first: 100) { edges { node {
+            currentQuantity priceAfterAllDiscountsBeforeTaxesSet { shopMoney { amount currencyCode } }
+            variant { id sku }
+          } } }
         } }
       }
     }`);
@@ -502,6 +567,17 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
       const current = amountFromMoneySet(order?.currentTotalPriceSet);
       const refunds = amountFromMoneySet(order?.totalRefundedSet);
       const discounts = amountFromMoneySet(order?.totalDiscountsSet);
+      const successfulTransactions = (order?.transactions ?? []).filter((transaction: any) => transaction?.status === "SUCCESS");
+      const feesVerified = successfulTransactions.length > 0 && successfulTransactions.every((transaction: any) =>
+        transaction?.gateway === "shopify_payments" && Array.isArray(transaction?.fees)
+      );
+      const feeEntries = successfulTransactions.flatMap((transaction: any) => transaction.fees ?? []);
+      const feeAmounts = feeEntries.map((fee: any) => ({
+        amount: Number(fee?.amount?.amount),
+        currency: fee?.amount?.currencyCode
+      }));
+      const feeCurrencyValid = feeAmounts.every((fee: any) => Number.isFinite(fee.amount) && fee.currency === gross?.currency);
+      const verifiedFees = feesVerified && feeCurrencyValid ? feeAmounts.reduce((sum: number, fee: any) => sum + fee.amount, 0) : null;
       if (!order?.id || !gross || !current || gross.currency !== current.currency) {
         skipped += 1;
         continue;
@@ -513,12 +589,20 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
         financial_status: order.displayFinancialStatus || "UNKNOWN",
         refund_amount: refunds?.amount ?? null,
         discount_amount: discounts?.amount ?? null,
-        line_items: (order.lineItems?.edges ?? []).map((line: any) => ({
-          variant_id: line?.node?.variant?.id || null,
-          sku: line?.node?.variant?.sku || null,
-          quantity: Number(line?.node?.quantity || 0)
-        })),
-        fees_verified: false,
+        line_items: (order.lineItems?.edges ?? []).map((line: any) => {
+          const item = line?.node;
+          const itemRevenue = amountFromMoneySet(item?.priceAfterAllDiscountsBeforeTaxesSet);
+          return {
+            variant_id: item?.variant?.id || null,
+            sku: item?.variant?.sku || null,
+            current_quantity: Number(item?.currentQuantity || 0),
+            merchandise_revenue: itemRevenue?.amount ?? null,
+            currency_code: itemRevenue?.currency || null
+          };
+        }),
+        fees_verified: Boolean(verifiedFees !== null),
+        fee_gateway: successfulTransactions.map((transaction: any) => transaction.gateway).filter(Boolean),
+        verified_transaction_fees: verifiedFees,
         cogs_verified: false,
         profit_calculation: "WITHHELD_PENDING_COST_AND_FEE_RECONCILIATION",
         source: "Shopify Admin GraphQL",
@@ -531,7 +615,7 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
         external_ref: String(order.id),
         currency_code: currency,
         gross_amount: gross.amount,
-        fees_amount: 0,
+        fees_amount: verifiedFees ?? 0,
         net_amount: current.amount,
         metadata,
         recorded_at: order.processedAt || order.createdAt || new Date().toISOString()
