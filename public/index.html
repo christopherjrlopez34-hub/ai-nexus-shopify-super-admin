@@ -52,6 +52,20 @@
             <article class="metric"><span>PROFIT</span><strong id="revenueProfit">NOT VERIFIED</strong><small>Withheld until costs and fees reconcile</small></article>
           </div>
           <div class="notice"><b>Profit safeguard.</b> Payment fees and verified landed costs are not yet reconciled. The system will not label revenue as profit or treat missing costs as zero.<p id="revenueWarning" class="muted">Profit data has not been checked.</p></div>
+          <div class="panel edit-panel">
+            <div class="panel-title"><div><span class="eyebrow">OWNER-VERIFIED INPUTS</span><h3>Product unit economics</h3></div><span class="owner-tag">MANUAL COST ENTRY</span></div>
+            <form id="unitCostForm" class="form-grid">
+              <label class="wide">Shopify variant<select id="unitCostVariant" required><option value="">Load and choose a variant</option></select></label>
+              <label>SKU<input id="unitCostSku" maxlength="255" placeholder="Auto-filled from Shopify"></label>
+              <label>Landed product cost<input id="unitCostCogs" type="number" min="0" step="0.01" required></label>
+              <label>Shipping cost per unit<input id="unitCostShipping" type="number" min="0" step="0.01" value="0" required></label>
+              <label>Packaging cost per unit<input id="unitCostPackaging" type="number" min="0" step="0.01" value="0" required></label>
+              <label>Minimum margin target (%)<input id="unitCostMargin" type="number" min="0" max="100" step="0.1" value="30" required></label>
+              <label>Currency code<input id="unitCostCurrency" type="text" maxlength="3" value="USD" required></label>
+              <div class="form-end wide"><span class="muted">Only enter real supplier and fulfillment costs. Saved values are marked as owner-entered, not simulated.</span><button class="button primary" type="submit">Save unit costs</button></div>
+            </form>
+          </div>
+          <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>VARIANT</th><th>SKU</th><th>LANDED COST</th><th>SHIPPING</th><th>PACKAGING</th><th>MIN MARGIN</th></tr></thead><tbody id="unitCostRows"><tr><td colspan="6" class="empty">No owner-entered unit costs saved.</td></tr></tbody></table></div></div>
           <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>ORDER</th><th>DATE</th><th>ORDER TOTAL</th><th>CURRENT TOTAL</th><th>REFUNDS</th><th>COST STATUS</th></tr></thead><tbody id="revenueRows"><tr><td colspan="6" class="empty">Sign in to load verified revenue records.</td></tr></tbody></table></div></div>
           <p id="revenueStatus" class="muted" role="status" aria-live="polite"></p>
         </section>
