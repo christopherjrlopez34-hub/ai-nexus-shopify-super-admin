@@ -211,8 +211,8 @@ Deno.serve(async (req: Request) => {
       department: safeText(task.department, 80),
       actionType: safeText(task.action_type, 180),
       description,
-      priority: safeText(payload.priority || "Normal", 30),
-      deadline: safeText(payload.deadline || "Not set", 40)
+      priority: redactPersonalData(safeText(payload.priority || "Normal", 30)),
+      deadline: redactPersonalData(safeText(payload.deadline || "Not set", 40))
     });
 
     const completedAt = new Date().toISOString();
