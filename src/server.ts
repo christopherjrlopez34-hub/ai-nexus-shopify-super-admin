@@ -547,10 +547,12 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     current.discounts += Number(metadata.discount_amount || 0);
     const lines = Array.isArray(metadata.line_items) ? metadata.line_items : [];
     const activeLines = lines.filter((line: any) => Number(line.current_quantity || 0) > 0);
-    const allCostsKnown = activeLines.length > 0 && activeLines.every((line: any) => {
-      const cost = line.variant_id ? costMap.get(line.variant_id) : null;
-      return Boolean(cost && cost.currency_code === currency);
-    });
+    const hasRefundedOrRemovedUnits = lines.some((line: any) => Number(line.current_quantity || 0) !== Number(line.ordered_quantity || 0));
+    const allCostsKnown = metadata.line_items_complete !== false && !hasRefundedOrRemovedUnits &&
+      Number(metadata.refund_amount || 0) === 0 && activeLines.length > 0 && activeLines.every((line: any) => {
+        const cost = line.variant_id ? costMap.get(line.variant_id) : null;
+        return Boolean(cost && cost.currency_code === currency);
+      });
     const merchandiseSales = activeLines.every((line: any) => Number.isFinite(Number(line.merchandise_revenue)))
       ? activeLines.reduce((sum: number, line: any) => sum + Number(line.merchandise_revenue || 0), 0) : null;
     let landedCogs = 0;
@@ -605,7 +607,7 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     gross_profit_status: ordersMissingCosts === 0 && verified.length > 0 ? "COSTS_COMPLETE" : "INCOMPLETE",
     contribution_status: ordersMissingCosts === 0 && ordersMissingFees === 0 && verified.length > 0 ? "COSTS_AND_FEES_COMPLETE" : "INCOMPLETE",
     net_profit_status: "NOT_CALCULATED",
-    profit_reason: "Net profit is not calculated because overhead, marketing spend, subscriptions, taxes payable, and other operating expenses are not fully reconciled.",
+    profit_reason: "Net profit is not calculated because overhead, marketing spend, subscriptions, taxes payable, and other operating expenses are not fully reconciled. Orders with refunds, returned/removed units, incomplete line-item pages, or non-Shopify-Payments fee data are excluded from contribution calculations until reconciled.",
     fees_verified: verified.length > 0 && ordersMissingFees === 0,
     cogs_verified: verified.length > 0 && ordersMissingCosts === 0,
     orders_with_complete_costs: ordersWithCompleteCosts,
@@ -628,8 +630,8 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
           totalRefundedSet { shopMoney { amount currencyCode } }
           totalDiscountsSet { shopMoney { amount currencyCode } }
           transactions { kind status gateway fees { amount { amount currencyCode } } }
-          lineItems(first: 100) { edges { node {
-            currentQuantity priceAfterAllDiscountsBeforeTaxesSet { shopMoney { amount currencyCode } }
+          lineItems(first: 100) { pageInfo { hasNextPage } edges { node {
+            quantity currentQuantity priceAfterAllDiscountsBeforeTaxesSet { shopMoney { amount currencyCode } }
             variant { id sku }
           } } }
         } }
@@ -645,11 +647,13 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
       const current = amountFromMoneySet(order?.currentTotalPriceSet);
       const refunds = amountFromMoneySet(order?.totalRefundedSet);
       const discounts = amountFromMoneySet(order?.totalDiscountsSet);
-      const successfulTransactions = (order?.transactions ?? []).filter((transaction: any) => transaction?.status === "SUCCESS" && ["SALE", "CAPTURE"].includes(transaction?.kind));
-      const feesVerified = successfulTransactions.length > 0 && successfulTransactions.every((transaction: any) =>
+      const successfulTransactions = (order?.transactions ?? []).filter((transaction: any) => transaction?.status === "SUCCESS");
+      const chargeTransactions = successfulTransactions.filter((transaction: any) => ["SALE", "CAPTURE"].includes(transaction?.kind));
+      const hasRefundTransaction = successfulTransactions.some((transaction: any) => transaction?.kind === "REFUND");
+      const feesVerified = chargeTransactions.length > 0 && !hasRefundTransaction && chargeTransactions.every((transaction: any) =>
         transaction?.gateway === "shopify_payments" && Array.isArray(transaction?.fees) && transaction.fees.length > 0
       );
-      const feeEntries = successfulTransactions.flatMap((transaction: any) => transaction.fees ?? []);
+      const feeEntries = chargeTransactions.flatMap((transaction: any) => transaction.fees ?? []);
       const feeAmounts = feeEntries.map((fee: any) => ({
         amount: Number(fee?.amount?.amount),
         currency: fee?.amount?.currencyCode
@@ -667,12 +671,14 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
         financial_status: order.displayFinancialStatus || "UNKNOWN",
         refund_amount: refunds?.amount ?? null,
         discount_amount: discounts?.amount ?? null,
+        line_items_complete: order.lineItems?.pageInfo?.hasNextPage !== true,
         line_items: (order.lineItems?.edges ?? []).map((line: any) => {
           const item = line?.node;
           const itemRevenue = amountFromMoneySet(item?.priceAfterAllDiscountsBeforeTaxesSet);
           return {
             variant_id: item?.variant?.id || null,
             sku: item?.variant?.sku || null,
+            ordered_quantity: Number(item?.quantity || 0),
             current_quantity: Number(item?.currentQuantity || 0),
             merchandise_revenue: itemRevenue?.amount ?? null,
             currency_code: itemRevenue?.currency || null
