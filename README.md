@@ -23,6 +23,18 @@ Keep the existing product and inventory scopes and add `read_orders` for verifie
 
 After changing requested scopes in the Shopify app configuration, update/re-authorize the custom app so the server-side Admin API token actually receives them. A declared scope that has not been approved and granted does not enable access.
 
+## Cloudflare Workers deployment
+
+The Express API runs on Cloudflare Workers through Cloudflare's supported `cloudflare:node` HTTP server adapter. The existing `public/` directory is deployed as static assets; only `/api/*` is routed through Express. The Worker does not depend on a Node filesystem at runtime.
+
+1. Install dependencies with `npm install`.
+2. Add the six required Worker secrets from `wrangler.jsonc` using `npx wrangler secret put SECRET_NAME`: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OWNER_USER_ID`, `SHOPIFY_STORE_DOMAIN`, and `SHOPIFY_ADMIN_TOKEN`. Never commit or paste secret values into chat.
+3. Deploy with `npm run deploy`.
+4. Verify `/api/health` returns HTTP 200 and `/api/config` returns the public Supabase client configuration before signing in. Health returns HTTP 503 with missing variable names until configured; it never returns secret values.
+5. For local Express development, use `npm run dev` with a private `.env` file based on `.env.example`.
+
+The Worker reuses the existing ColorPopMart Nexus schema. It does not create or migrate Supabase tables, and Shopify writes remain owner-approved.
+
 ## Server setup
 
 1. Set server-side environment variables from `.env.example`, including Shopify store domain, Admin API token, API version `2026-10`, Supabase URL/service key and owner UUID.
