@@ -3,13 +3,31 @@ import { createClient } from "@supabase/supabase-js";
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Content-Type": "application/json",
 };
 
 const SHOP_DOMAIN = "colorpopmart2.myshopify.com";
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_TASK_TEXT = 6000;
+
+const PERSONAS: Record<string, string> = {
+  market_intelligence: "Scout-Pop — market researcher. Evaluate demand, competition, customer problems and product angles. Separate sourced facts from hypotheses.",
+  product_architect: "Product Architect — digital product strategist. Turn validated opportunities into practical product briefs, features and specifications.",
+  planner_studio: "Planner Studio — planner manufacturer. Create usable planner structures, page maps, trim-size requirements and production checklists.",
+  editorial_foundry: "Editorial Foundry — content producer. Create clear, accurate product copy and editorial assets; flag facts requiring verification.",
+  design_director: "Pixel-Pop — brand and design director. Propose palettes, visual systems, sticker concepts and mockup briefs with production details.",
+  pricing_analyst: "Ledger-IQ — pricing analyst. Calculate unit economics only from supplied costs; label estimates and missing inputs; never invent revenue.",
+  storefront_merchandiser: "Rank-Pulse — listing and SEO specialist. Prepare search-friendly titles, tags, descriptions and merchandising drafts; do not publish.",
+  growth_strategist: "Growth Strategist — marketing planner. Create campaign hypotheses, channel plans and measurable experiments; never spend or launch ads.",
+  revenue_controller: "Revenue Controller — finance analyst. Use only verified financial inputs; distinguish revenue, costs, estimates and profit; never invent figures.",
+  quality_risk_sentinel: "Quality & Risk Sentinel — QA and compliance reviewer. Check accuracy, rights, claims, policy, completeness and approval readiness.",
+  "MIN-01": "Scout-Pop — niche researcher. Judge demand, competition and angle for digital products.",
+  "MIN-04": "Pixel-Pop — brand designer. Propose palettes, sticker concepts and mockup briefs.",
+  "MIN-05": "Rank-Pulse — SEO specialist. Draft titles, tags and descriptions for product listings.",
+  "MIN-08": "Ledger-IQ — finance analyst. Estimate unit economics from supplied costs; never invent revenue.",
+  "MIN-09": "Press-KDP — publishing specialist. Outline planners and KDP books with trim, pages and metadata."
+};
 
 function reply(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: cors });
@@ -42,6 +60,7 @@ async function generateGeminiDraft(input: {
   model: string;
   apiKey: string;
   agentName: string;
+  persona: string;
   roleTitle: string;
   mission: string;
   department: string;
@@ -53,12 +72,13 @@ async function generateGeminiDraft(input: {
 }) {
   const systemInstruction = [
     "You are a careful AI operations assistant for ColorPopMart, a Shopify store.",
+    `Assigned persona: ${input.persona}`,
     "Produce a useful work draft for the assigned agent. This is draft-only work.",
     "Use only facts supplied in the task. Never invent customers, orders, sales, revenue, costs, inventory, product specifications, or performance metrics.",
     "Clearly label assumptions and missing data. Do not claim you accessed Shopify, databases, analytics, or external websites.",
     "Do not send messages, publish listings, change prices, change inventory, spend money, issue refunds, or perform any external action.",
     "Do not request or repeat customer personal information. If personal information appears in the brief, treat it as redacted.",
-    "Return concise Markdown with these headings: Summary, Recommended work, Evidence and assumptions, Quality checks, Owner approval required.",
+    "Return one JSON object only with exactly these keys: summary (string), deliverable (string), next_steps (array of strings), needs_approval (boolean), approval_reason (string).",
     "Any action affecting Shopify, customers, payments, publishing, or external commitments must be marked NEEDS OWNER APPROVAL."
   ].join("\n");
 
@@ -92,7 +112,22 @@ async function generateGeminiDraft(input: {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: "user", parts: [{ text: taskPrompt }] }],
-          generationConfig: { temperature: 0.25, maxOutputTokens: 4096 }
+          generationConfig: {
+            temperature: 0.25,
+            maxOutputTokens: 4096,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                summary: { type: "STRING" },
+                deliverable: { type: "STRING" },
+                next_steps: { type: "ARRAY", items: { type: "STRING" } },
+                needs_approval: { type: "BOOLEAN" },
+                approval_reason: { type: "STRING" }
+              },
+              required: ["summary", "deliverable", "next_steps", "needs_approval", "approval_reason"]
+            }
+          }
         }),
         signal: controller.signal
       }
@@ -107,8 +142,26 @@ async function generateGeminiDraft(input: {
       .join("\n")
       .trim();
     if (!output) throw new Error("GEMINI_EMPTY_RESPONSE");
+    let parsed: Record<string, unknown>;
+    try { parsed = JSON.parse(output); } catch { throw new Error("GEMINI_INVALID_JSON"); }
+    if (typeof parsed.summary !== "string" ||
+        typeof parsed.deliverable !== "string" ||
+        !Array.isArray(parsed.next_steps) ||
+        typeof parsed.needs_approval !== "boolean" ||
+        typeof parsed.approval_reason !== "string") {
+      throw new Error("GEMINI_INVALID_JSON");
+    }
+    const result = {
+      summary: safeText(parsed.summary, 1200),
+      deliverable: safeText(parsed.deliverable, 12000),
+      next_steps: parsed.next_steps.filter((step): step is string => typeof step === "string").slice(0, 12).map(step => safeText(step, 800)),
+      needs_approval: parsed.needs_approval,
+      approval_reason: safeText(parsed.approval_reason, 1200)
+    };
+    if (!result.summary || !result.deliverable) throw new Error("GEMINI_INVALID_JSON");
     return {
-      output: output.slice(0, 30000),
+      output: JSON.stringify(result),
+      result,
       model_version: data?.modelVersion ?? input.model,
       usage: data?.usageMetadata ?? null
     };
@@ -119,7 +172,7 @@ async function generateGeminiDraft(input: {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return reply(405, { error: "POST required." });
+  if (req.method !== "GET" && req.method !== "POST") return reply(405, { error: "GET or POST required." });
 
   const authHeader = req.headers.get("Authorization") ?? "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
@@ -133,6 +186,17 @@ Deno.serve(async (req: Request) => {
     model
   });
   if (!/^[a-z0-9.-]+$/i.test(model)) return reply(503, { error: "GEMINI_MODEL has an invalid format." });
+  if (req.method === "GET") {
+    return reply(200, {
+      ok: true,
+      configured: true,
+      provider: "google_gemini",
+      model,
+      model_access_verified: false,
+      mode: "draft_only",
+      message: "Endpoint and secret configuration are available. Model access is verified when an authenticated task runs."
+    });
+  }
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return reply(400, { error: "Valid JSON is required." }); }
@@ -187,6 +251,7 @@ Deno.serve(async (req: Request) => {
   const roleTitle = redactPersonalData(safeText(agent?.role_title || task.department, 160));
   const actionType = redactPersonalData(safeText(task.action_type, 180));
   const mission = redactPersonalData(safeText(agent?.mission || "Prepare safe operational drafts.", 1000));
+  const persona = PERSONAS[agentKey] || "ColorPopMart operations specialist. Produce a factual, draft-only deliverable and flag external actions for owner approval.";
 
   const startedAt = new Date().toISOString();
   const claimMarker = {
@@ -207,7 +272,7 @@ Deno.serve(async (req: Request) => {
   try {
     const generated = await generateGeminiDraft({
       model, apiKey,
-      agentName, roleTitle, mission, title,
+      agentName, persona, roleTitle, mission, title,
       department: safeText(task.department, 80),
       actionType,
       description,
@@ -216,44 +281,94 @@ Deno.serve(async (req: Request) => {
     });
 
     const completedAt = new Date().toISOString();
-    const output = generated.output;
+    const policyText = [task.action_type, title, description].join(" ");
+    const policyRequiresApproval = /\b(publish|publishing|launch|send|email|message|customer-facing|refund|purchase|buy|spend|paid ads?|discount code|price change|inventory change|shopify mutation|external commitment)\b/i.test(policyText);
+    const needsApproval = generated.result.needs_approval || policyRequiresApproval;
+    const structuredResult = {
+      ...generated.result,
+      needs_approval: needsApproval,
+      approval_reason: needsApproval
+        ? (generated.result.approval_reason || "Owner review is required before any customer-facing, publishing, financial, or external action.")
+        : ""
+    };
+    const output = [
+      "SUMMARY\n" + structuredResult.summary,
+      "DELIVERABLE\n" + structuredResult.deliverable,
+      "NEXT STEPS\n" + structuredResult.next_steps.map((step: string, index: number) => `${index + 1}. ${step}`).join("\n"),
+      "OWNER APPROVAL\n" + (needsApproval ? structuredResult.approval_reason : "No external action requested; draft only.")
+    ].join("\n\n");
     const checks = {
-      non_empty_output: output.length > 100,
-      required_sections_present: ["Summary", "Recommended work", "Evidence", "Quality checks", "Owner approval"].every(section => output.toLowerCase().includes(section.toLowerCase())),
+      structured_json_valid: true,
+      summary_present: structuredResult.summary.length > 0,
+      deliverable_present: structuredResult.deliverable.length > 0,
+      next_steps_array: Array.isArray(structuredResult.next_steps),
       draft_only_instruction: true,
       external_actions_performed: false
     };
-    const qualityPassed = checks.non_empty_output && checks.required_sections_present;
+    const qualityPassed = checks.summary_present && checks.deliverable_present && checks.next_steps_array;
+    const finalStatus = !qualityPassed ? "BLOCKED_REVIEW" : needsApproval ? "AWAITING_APPROVAL" : "SUCCEEDED";
+    let approvalId: string | null = null;
+
     const result = {
-      runner_state: qualityPassed ? "COMPLETED_AI_DRAFT" : "NEEDS_QUALITY_REVIEW",
+      runner_state: !qualityPassed ? "NEEDS_QUALITY_REVIEW" : needsApproval ? "AWAITING_OWNER_APPROVAL" : "SUCCEEDED_AI_DRAFT",
       provider: "google_gemini",
       model: generated.model_version,
       requested_model: model,
-      engine: "GEMINI_GENERATE_CONTENT",
+      engine: "GEMINI_GENERATE_CONTENT_JSON",
+      result: structuredResult,
       output,
       usage: generated.usage,
       quality_gate: { passed: qualityPassed, checks },
       completed_at: completedAt,
+      approval_id: null as string | null,
       external_actions_performed: false,
       verified_revenue_created: false,
       requires_owner_approval_for_live_action: true
     };
 
-    const finalStatus = qualityPassed ? "COMPLETED" : "BLOCKED_REVIEW";
+    if (qualityPassed && needsApproval) {
+      const proposedDiff = {
+        action_type: "AI_DRAFT_REVIEW",
+        title: `Review AI draft: ${title}`,
+        payload: {
+          result: structuredResult,
+          provider: "google_gemini",
+          model: generated.model_version,
+          agent_key: agentKey,
+          draft_only: true,
+          external_actions_performed: false
+        }
+      };
+      const { data: approval, error: approvalError } = await admin.from("nexus_approvals")
+        .insert({ task_id: taskId, shop_domain: task.shop_domain, decision: "PENDING", proposed_diff: proposedDiff })
+        .select("id").single();
+      if (approvalError) {
+        const { data: existingApproval } = await admin.from("nexus_approvals")
+          .select("id").eq("task_id", taskId).maybeSingle();
+        if (!existingApproval) throw new Error("AI_APPROVAL_CREATE_FAILED");
+        approvalId = existingApproval.id;
+      } else {
+        approvalId = approval.id;
+      }
+      result.approval_id = approvalId;
+    }
+
     const { error: taskUpdateError } = await admin.from("nexus_tasks")
       .update({ status: finalStatus, quality_report: result, last_error: null, updated_at: completedAt })
       .eq("id", taskId).eq("owner_user_id", ownerId);
+    const ledgerStatus = finalStatus === "AWAITING_APPROVAL" ? "SIMULATED" : finalStatus;
     const { error: ledgerError } = await admin.from("nexus_execution_ledger")
-      .update({ outcome_status: finalStatus, result_summary: result, executed_at: completedAt })
+      .update({ outcome_status: ledgerStatus, result_summary: result, executed_at: completedAt })
       .eq("task_id", taskId).eq("mode", "SIMULATED");
     const { error: auditError } = await admin.from("nexus_audit_logs").insert({
       task_id: taskId, shop_domain: task.shop_domain, actor: ownerId,
-      event_type: qualityPassed ? "GEMINI_AI_DRAFT_GENERATED" : "GEMINI_AI_DRAFT_NEEDS_REVIEW",
+      event_type: !qualityPassed ? "GEMINI_AI_DRAFT_NEEDS_REVIEW" : needsApproval ? "GEMINI_AI_DRAFT_AWAITING_OWNER_APPROVAL" : "GEMINI_AI_DRAFT_GENERATED",
       mode: "SIMULATED",
       details: {
         department: task.department, agent_key: agentKey,
         provider: "google_gemini", model: generated.model_version,
-        quality_gate_passed: qualityPassed, external_actions_performed: false
+        quality_gate_passed: qualityPassed, needs_approval: needsApproval,
+        approval_id: approvalId, external_actions_performed: false
       }
     });
     if (taskUpdateError || ledgerError || auditError) {
@@ -262,8 +377,11 @@ Deno.serve(async (req: Request) => {
     return reply(200, {
       task_id: taskId, status: finalStatus, mode: "SIMULATED",
       provider: "google_gemini", model: generated.model_version,
+      approval_id: approvalId,
       result,
-      message: "Gemini generated a draft. No Shopify write, publication, customer message, purchase, refund, or ad spend was performed."
+      message: needsApproval
+        ? "Gemini created a structured draft and routed it to the Owner Approval Airlock. No Shopify or external action was performed."
+        : "Gemini created a structured draft. No Shopify write, publication, customer message, purchase, refund, or ad spend was performed."
     });
   } catch (error) {
     const completedAt = new Date().toISOString();
@@ -272,10 +390,12 @@ Deno.serve(async (req: Request) => {
     const httpStatus = httpMatch ? Number(httpMatch[1]) : null;
     const publicMessage = httpStatus ? providerErrorMessage(httpStatus) :
       code === "GEMINI_EMPTY_RESPONSE" ? "Gemini returned no usable text. Review the task and retry." :
+      code === "GEMINI_INVALID_JSON" ? "Gemini returned an invalid structured result. Retry the draft." :
+      code === "AI_APPROVAL_CREATE_FAILED" ? "The draft was generated but its approval record could not be created. Inspect the task before retrying." :
       code.includes("AbortError") ? "Gemini request timed out. Retry the task later." :
       "Gemini draft generation failed. Check the provider configuration and function logs.";
     const retryable = httpStatus === 408 || httpStatus === 429 || (httpStatus !== null && httpStatus >= 500) ||
-      code === "GEMINI_EMPTY_RESPONSE" || code.includes("AbortError") || code.includes("TypeError");
+      code === "GEMINI_EMPTY_RESPONSE" || code === "GEMINI_INVALID_JSON" || code.includes("AbortError") || code.includes("TypeError");
     const failure = {
       runner_state: retryable ? "RETRYABLE_FAILURE" : "FAILED",
       provider: "google_gemini",
