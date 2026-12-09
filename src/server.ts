@@ -1,22 +1,25 @@
-import "dotenv/config";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
-const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"] as const;
-for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
-
 const app = express();
-const port = Number(process.env.PORT || 8787);
 const apiVersion = process.env.SHOPIFY_API_VERSION || "2026-10";
 const supportedShopifyApiVersions = new Set(["2026-01", "2026-04", "2026-07", "2026-10"]);
 if (!supportedShopifyApiVersions.has(apiVersion)) throw new Error(`SHOPIFY_API_VERSION ${apiVersion} is not supported for production. Use a currently supported stable version.`);
-const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-const authClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+function requiredEnv(key: string): string {
+  const value = process.env[key];
+  if (!value) throw new Error(`Missing required Worker secret or variable: ${key}`);
+  return value;
+}
+function getDb() {
+  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
+}
+function getAuthClient() {
+  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_ANON_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
+}
 
 type OwnerRequest = Request & { ownerId?: string };
 const inventorySchema = z.object({
@@ -45,19 +48,21 @@ const unitEconomicsSchema = z.object({
 app.use(helmet({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"], "style-src": ["'self'", "'unsafe-inline'"] } } }));
 app.use(express.json({ limit: "100kb" }));
 app.use("/api/", rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
-app.use(express.static(path.join(process.cwd(), "public")));
 
 async function verifyOwner(req: OwnerRequest, res: Response, next: NextFunction) {
   try {
     const auth = req.header("authorization") || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!token) return res.status(401).json({ error: "Sign in required." });
-    const { data, error } = await authClient.auth.getUser(token);
+    const { data, error } = await getAuthClient().auth.getUser(token);
     if (error || !data.user) return res.status(401).json({ error: "Invalid session." });
-    if (data.user.id !== process.env.OWNER_USER_ID) return res.status(403).json({ error: "Owner authorization required." });
+    if (data.user.id !== requiredEnv("OWNER_USER_ID")) return res.status(403).json({ error: "Owner authorization required." });
     req.ownerId = data.user.id;
     next();
-  } catch { return res.status(401).json({ error: "Authentication failed." }); }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Authentication failed.";
+    return res.status(message.startsWith("Missing required Worker secret") ? 503 : 401).json({ error: message });
+  }
 }
 
 function ownerId(req: OwnerRequest): string {
@@ -108,7 +113,7 @@ function configuredShopDomain(): string {
 }
 
 async function audit(owner: string, action: string, details: Record<string, unknown>, taskId?: string) {
-  const { error } = await db.from("nexus_audit_logs").insert({
+  const { error } = await getDb().from("nexus_audit_logs").insert({
     task_id: taskId ?? null,
     shop_domain: configuredShopDomain(),
     actor: owner,
@@ -119,8 +124,22 @@ async function audit(owner: string, action: string, details: Record<string, unkn
   if (error) console.error("Nexus audit write failed:", error.message);
 }
 
-app.get("/api/config", (_req, res) => res.json({ supabaseUrl: process.env.SUPABASE_URL, supabaseAnonKey: process.env.SUPABASE_ANON_KEY }));
-app.get("/api/health", (_req, res) => res.json({ ok: true, shopDomainConfigured: Boolean(process.env.SHOPIFY_STORE_DOMAIN), apiVersion }));
+app.get("/api/config", (_req, res) => {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) return res.status(503).json({ error: "Supabase public client configuration is missing on the Worker." });
+  return res.json({ supabaseUrl, supabaseAnonKey });
+});
+app.get("/api/health", (_req, res) => {
+  const requiredKeys = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"];
+  const missing = requiredKeys.filter(key => !process.env[key]);
+  return res.status(missing.length ? 503 : 200).json({
+    ok: missing.length === 0, service: "nexus-shopify-command-center", runtime: "cloudflare-workers",
+    supabaseConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY),
+    shopifyConfigured: Boolean(process.env.SHOPIFY_STORE_DOMAIN && process.env.SHOPIFY_ADMIN_TOKEN),
+    ownerConfigured: Boolean(process.env.OWNER_USER_ID), apiVersion, missing
+  });
+});
 
 app.get("/api/shop-data", verifyOwner, async (_req: OwnerRequest, res) => {
   try {
@@ -154,7 +173,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
   const taskPayload = { ...payload, approval_title: title };
   let task: { id: string; idempotency_key: string } | null = null;
 
-  const { data: insertedTask, error: taskInsertError } = await db.from("nexus_tasks")
+  const { data: insertedTask, error: taskInsertError } = await getDb().from("nexus_tasks")
     .insert({
       shop_domain: shopDomain,
       department: "Operations",
@@ -170,7 +189,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
     .single();
 
   if (taskInsertError) {
-    const { data: existingTask, error: lookupError } = await db.from("nexus_tasks")
+    const { data: existingTask, error: lookupError } = await getDb().from("nexus_tasks")
       .select("id,idempotency_key")
       .eq("owner_user_id", owner)
       .eq("idempotency_key", idempotencyKey)
@@ -184,12 +203,12 @@ async function createApproval(owner: string, actionType: string, title: string, 
     task = insertedTask;
   }
 
-  const { data: existingApproval, error: approvalLookupError } = await db.from("nexus_approvals")
+  const { data: existingApproval, error: approvalLookupError } = await getDb().from("nexus_approvals")
     .select("id,task_id,decision,proposed_diff,created_at")
     .eq("task_id", task.id)
     .maybeSingle();
   if (approvalLookupError) {
-    await db.from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Approval lookup failed; inspect before retrying.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+    await getDb().from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Approval lookup failed; inspect before retrying.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
     return res.status(500).json({ error: "Could not check the existing Nexus approval." });
   }
   if (existingApproval) {
@@ -205,7 +224,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
   }
 
   const proposedDiff = { action_type: actionType, title, payload };
-  const { data: approval, error: approvalInsertError } = await db.from("nexus_approvals")
+  const { data: approval, error: approvalInsertError } = await getDb().from("nexus_approvals")
     .insert({
       task_id: task.id,
       shop_domain: shopDomain,
@@ -216,7 +235,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
     .single();
 
   if (approvalInsertError) {
-    const { data: raced } = await db.from("nexus_approvals")
+    const { data: raced } = await getDb().from("nexus_approvals")
       .select("id,task_id,decision,created_at")
       .eq("task_id", task.id)
       .maybeSingle();
@@ -225,7 +244,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
       deduplicated: true
     });
     console.error("Nexus approval insert failed:", approvalInsertError.message);
-    await db.from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Approval record creation failed; inspect before retrying.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+    await getDb().from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Approval record creation failed; inspect before retrying.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
     return res.status(500).json({ error: "Task was saved, but its approval record could not be created. Inspect the Nexus task before retrying." });
   }
 
@@ -256,7 +275,7 @@ app.post("/api/approvals/variant", verifyOwner, async (req: OwnerRequest, res) =
 });
 
 app.get("/api/approvals", verifyOwner, async (req: OwnerRequest, res) => {
-  const { data: approvals, error } = await db.from("nexus_approvals")
+  const { data: approvals, error } = await getDb().from("nexus_approvals")
     .select("id,task_id,decision,proposed_diff,reviewer_note,decided_by,decided_at,created_at")
     .eq("shop_domain", configuredShopDomain())
     .order("created_at", { ascending: false })
@@ -264,7 +283,7 @@ app.get("/api/approvals", verifyOwner, async (req: OwnerRequest, res) => {
   if (error) return res.status(500).json({ error: "Could not load the existing Nexus approval queue." });
   const taskIds = (approvals ?? []).map(item => item.task_id);
   const { data: tasks, error: taskError } = taskIds.length
-    ? await db.from("nexus_tasks").select("id,owner_user_id,status,last_error,quality_report,created_at").in("id", taskIds).eq("owner_user_id", ownerId(req))
+    ? await getDb().from("nexus_tasks").select("id,owner_user_id,status,last_error,quality_report,created_at").in("id", taskIds).eq("owner_user_id", ownerId(req))
     : { data: [], error: null };
   if (taskError) return res.status(500).json({ error: "Could not load approval task details." });
   const taskMap = new Map((tasks ?? []).map(task => [task.id, task]));
@@ -375,7 +394,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   const owner = ownerId(req);
   const nextDecision = parsed.data.decision === "approved" ? "APPROVED" : "REJECTED";
 
-  const { data: item, error: approvalReadError } = await db.from("nexus_approvals")
+  const { data: item, error: approvalReadError } = await getDb().from("nexus_approvals")
     .select("id,task_id,shop_domain,decision,proposed_diff")
     .eq("id", req.params.id)
     .eq("shop_domain", configuredShopDomain())
@@ -383,7 +402,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   if (approvalReadError) return res.status(500).json({ error: "Could not load the Nexus approval." });
   if (!item || item.decision !== "PENDING") return res.status(409).json({ error: "Approval is already processed or was not found." });
 
-  const { data: task, error: taskReadError } = await db.from("nexus_tasks")
+  const { data: task, error: taskReadError } = await getDb().from("nexus_tasks")
     .select("id,idempotency_key,action_type,owner_user_id,status")
     .eq("id", item.task_id)
     .eq("shop_domain", configuredShopDomain())
@@ -397,7 +416,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   const taskNextStatus = nextDecision === "APPROVED" ? "EXECUTING" : "BLOCKED_REVIEW";
   const taskError = nextDecision === "REJECTED" ? "Owner rejected this proposed Shopify change." : null;
 
-  const { data: taskClaim, error: taskClaimError } = await db.from("nexus_tasks")
+  const { data: taskClaim, error: taskClaimError } = await getDb().from("nexus_tasks")
     .update({ status: taskNextStatus, last_error: taskError, updated_at: new Date().toISOString() })
     .eq("id", task.id)
     .eq("owner_user_id", owner)
@@ -406,7 +425,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     .maybeSingle();
   if (taskClaimError || !taskClaim) return res.status(409).json({ error: "The task is no longer awaiting approval; no Shopify action was started." });
 
-  const { data: decidedApproval, error: decisionError } = await db.from("nexus_approvals")
+  const { data: decidedApproval, error: decisionError } = await getDb().from("nexus_approvals")
     .update({ decision: nextDecision, decided_at: new Date().toISOString(), decided_by: owner })
     .eq("id", item.id)
     .eq("shop_domain", configuredShopDomain())
@@ -414,7 +433,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     .select("id")
     .maybeSingle();
   if (decisionError || !decidedApproval) {
-    await db.from("nexus_tasks")
+    await getDb().from("nexus_tasks")
       .update({ status: "AWAITING_APPROVAL", last_error: null, updated_at: new Date().toISOString() })
       .eq("id", task.id).eq("owner_user_id", owner).eq("status", taskNextStatus);
     return res.status(409).json({ error: "The approval changed while this decision was being saved. The task was returned to the approval queue." });
@@ -425,13 +444,13 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     return res.json({ ok: true, status: "rejected" });
   }
 
-  const { data: priorClaim, error: priorClaimError } = await db.from("nexus_execution_claims")
+  const { data: priorClaim, error: priorClaimError } = await getDb().from("nexus_execution_claims")
     .select("idempotency_key,claim_state")
     .eq("idempotency_key", task.idempotency_key)
     .maybeSingle();
   let executionClaimError: Error | null = priorClaimError ? new Error(priorClaimError.message) : null;
   if (!executionClaimError && priorClaim?.claim_state === "RELEASED") {
-    const { data: reclaimed, error } = await db.from("nexus_execution_claims")
+    const { data: reclaimed, error } = await getDb().from("nexus_execution_claims")
       .update({ claim_state: "CLAIMED", claimed_by: owner, claimed_at: new Date().toISOString(), resolved_at: null })
       .eq("idempotency_key", task.idempotency_key)
       .eq("claim_state", "RELEASED")
@@ -439,7 +458,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
       .maybeSingle();
     executionClaimError = error ? new Error(error.message) : (!reclaimed ? new Error("Execution claim was not available for retry.") : null);
   } else if (!executionClaimError && !priorClaim) {
-    const { error } = await db.from("nexus_execution_claims").insert({
+    const { error } = await getDb().from("nexus_execution_claims").insert({
       idempotency_key: task.idempotency_key,
       task_id: task.id,
       shop_domain: item.shop_domain,
@@ -453,7 +472,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   }
   if (executionClaimError) {
     const message = "A live execution claim already exists or could not be recorded. No Shopify action was started.";
-    await db.from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+    await getDb().from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
     await audit(owner, "SHOPIFY_CHANGE_BLOCKED_DUPLICATE_CLAIM", { approval_id: item.id, action_type: actionType }, task.id);
     return res.status(409).json({ error: message, status: "failed" });
   }
@@ -461,15 +480,15 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   try {
     const result = await executeApproval(actionType, payload);
     const completedAt = new Date().toISOString();
-    const { error: taskUpdateError } = await db.from("nexus_tasks")
+    const { error: taskUpdateError } = await getDb().from("nexus_tasks")
       .update({ status: "SUCCEEDED", quality_report: { execution_result: result, completed_at: completedAt, external_actions_performed: true }, last_error: null, updated_at: completedAt })
       .eq("id", task.id).eq("owner_user_id", owner);
     if (taskUpdateError) throw new Error("Shopify accepted the change, but the Nexus task result could not be saved. Check Shopify before retrying.");
-    const { error: claimCompleteError } = await db.from("nexus_execution_claims")
+    const { error: claimCompleteError } = await getDb().from("nexus_execution_claims")
       .update({ claim_state: "COMPLETED", resolved_at: completedAt })
       .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
     if (claimCompleteError) console.error("Nexus execution claim completion failed:", claimCompleteError.message);
-    const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
+    const { error: ledgerError } = await getDb().from("nexus_execution_ledger").upsert({
       idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
       mode: "LIVE", outcome_status: "SUCCEEDED", result_summary: { action_type: actionType, result },
       executed_at: completedAt
@@ -481,13 +500,13 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     const failedAt = new Date().toISOString();
     if (error instanceof ShopifyAccessRestrictedError) {
-      await db.from("nexus_execution_claims")
+      await getDb().from("nexus_execution_claims")
         .update({ claim_state: "RELEASED", resolved_at: failedAt })
         .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
-      await db.from("nexus_approvals")
+      await getDb().from("nexus_approvals")
         .update({ decision: "PENDING", decided_at: null, decided_by: null })
         .eq("id", item.id).eq("decision", "APPROVED");
-      await db.from("nexus_tasks")
+      await getDb().from("nexus_tasks")
         .update({ status: "AWAITING_APPROVAL", last_error: message, updated_at: failedAt })
         .eq("id", task.id).eq("owner_user_id", owner).eq("status", "EXECUTING");
       await audit(owner, "SHOPIFY_CHANGE_REQUEUED_ACCESS_RESTRICTED", {
@@ -497,11 +516,11 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
         error: message, code: "SHOPIFY_ACCESS_RESTRICTED", status: "pending", retryable: true
       });
     }
-    await db.from("nexus_execution_claims")
+    await getDb().from("nexus_execution_claims")
       .update({ claim_state: "UNKNOWN", resolved_at: failedAt })
       .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
-    await db.from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: failedAt }).eq("id", task.id).eq("owner_user_id", owner);
-    const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
+    await getDb().from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: failedAt }).eq("id", task.id).eq("owner_user_id", owner);
+    const { error: ledgerError } = await getDb().from("nexus_execution_ledger").upsert({
       idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
       mode: "LIVE", outcome_status: "FAILED", result_summary: { action_type: actionType, error: message },
       executed_at: failedAt
@@ -515,7 +534,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
 });
 
 app.get("/api/unit-economics", verifyOwner, async (req: OwnerRequest, res) => {
-  const { data, error } = await db.from("sku_unit_economics")
+  const { data, error } = await getDb().from("sku_unit_economics")
     .select("id,variant_id,sku,cogs_landed,shipping_cost,packaging_cost,min_margin_pct,lead_time_days,reorder_point,safety_stock,currency_code,is_simulated,updated_at")
     .eq("owner_user_id", ownerId(req))
     .eq("shop_domain", configuredShopDomain())
@@ -542,7 +561,7 @@ app.post("/api/unit-economics", verifyOwner, async (req: OwnerRequest, res) => {
     is_simulated: false,
     updated_at: new Date().toISOString()
   };
-  const { data, error } = await db.from("sku_unit_economics")
+  const { data, error } = await getDb().from("sku_unit_economics")
     .upsert(record, { onConflict: "owner_user_id,shop_domain,variant_id,is_simulated" })
     .select("id,variant_id,sku,cogs_landed,shipping_cost,packaging_cost,min_margin_pct,currency_code,is_simulated,updated_at")
     .single();
@@ -564,7 +583,7 @@ function amountFromMoneySet(value: any): { amount: number; currency: string } | 
 }
 
 app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
-  const { data, error } = await db.from("nexus_revenue_ledger")
+  const { data, error } = await getDb().from("nexus_revenue_ledger")
     .select("source_type,is_verified,currency_code,gross_amount,fees_amount,net_amount,metadata,recorded_at")
     .eq("shop_domain", configuredShopDomain())
     .eq("source_type", "SHOPIFY_ORDER")
@@ -577,7 +596,7 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     return ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(financialStatus);
   });
   const excludedNonPaidOrders = verified.length - paidOrders.length;
-  const { data: costRows, error: costError } = await db.from("sku_unit_economics")
+  const { data: costRows, error: costError } = await getDb().from("sku_unit_economics")
     .select("variant_id,cogs_landed,shipping_cost,packaging_cost,currency_code")
     .eq("owner_user_id", ownerId(req))
     .eq("shop_domain", configuredShopDomain())
@@ -773,7 +792,7 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
         metadata,
         recorded_at: order.processedAt || order.createdAt || new Date().toISOString()
       };
-      const { data: existing, error: lookupError } = await db.from("nexus_revenue_ledger")
+      const { data: existing, error: lookupError } = await getDb().from("nexus_revenue_ledger")
         .select("id")
         .eq("shop_domain", configuredShopDomain())
         .eq("source_type", "SHOPIFY_ORDER")
@@ -781,11 +800,11 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
         .maybeSingle();
       if (lookupError) throw new Error("Could not check for a previously reconciled Shopify order.");
       if (existing) {
-        const { error: updateError } = await db.from("nexus_revenue_ledger").update(record).eq("id", existing.id);
+        const { error: updateError } = await getDb().from("nexus_revenue_ledger").update(record).eq("id", existing.id);
         if (updateError) throw new Error("Could not update a Shopify order in the Nexus revenue ledger.");
         updated += 1;
       } else {
-        const { error: insertError } = await db.from("nexus_revenue_ledger").insert(record);
+        const { error: insertError } = await getDb().from("nexus_revenue_ledger").insert(record);
         if (insertError) throw new Error("Could not save a Shopify order to the Nexus revenue ledger.");
         inserted += 1;
       }
@@ -812,4 +831,4 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
   }
 });
 
-app.listen(port, () => console.log(`NEXUS Shopify operations app listening on http://localhost:${port}`));
+export { app };
