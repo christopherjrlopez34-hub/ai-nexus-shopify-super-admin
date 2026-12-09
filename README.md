@@ -40,7 +40,7 @@ After changing requested scopes in the Shopify app configuration, update/re-auth
 ## Revenue and profit integrity
 
 - `POST /api/revenue/sync` reconciles 100 Shopify orders per cursor page into the existing `nexus_revenue_ledger`. The dashboard retains the next cursor so the owner can continue through older pages; each page is safely re-runnable because order IDs are deduplicated. It is a manual sync; it is not a background scheduler.
-- Shopify order totals, current totals and refunds are sourced from Shopify. Product-level revenue uses Shopify line-item prices after discounts and before taxes, with refunded/removed quantities excluded.
+- Only PAID, PARTIALLY_REFUNDED and REFUNDED orders are included in paid-order financial totals; unpaid, pending, authorized, voided and expired orders are excluded from revenue/profit aggregates. Shopify order totals, current totals and refunds are sourced from Shopify. Product-level revenue uses Shopify line-item prices after discounts and before taxes, with refunded/removed quantities excluded.
 - Enter real per-variant landed product cost, outbound shipping and packaging costs in the Unit Economics panel. These are stored as owner-entered, non-simulated values.
 - Transaction fee amounts are marked verified only when Shopify Payments provides transaction fee records. Other payment gateways need their own authoritative fee source.
 - Gross profit and contribution are only displayed when their source data is complete. Net profit is withheld until overhead, marketing, subscription, tax and other operating expenses are reconciled.
