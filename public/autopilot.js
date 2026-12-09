@@ -9,6 +9,7 @@
   let agents = [];
   let tasks = [];
   let active = false;
+  let pendingIdempotencyKey = null;
 
   const departmentForAgent = {
     market_intelligence: 'Intelligence',
@@ -129,7 +130,8 @@
 
       const facts = document.createElement('div');
       facts.className = 'approval-meta';
-      facts.textContent = `Priority: ${payload.priority || 'Normal'} · Deadline: ${payload.deadline || 'Not set'} · Supervisor: ${payload.supervisor || 'Boss AI'} · Completion: ${Number(payload.completion_percentage || 0)}%`;
+      const completion = task.quality_report?.runner_state === 'COMPLETED_TEMPLATE' ? 100 : Number(payload.completion_percentage || 0);
+      facts.textContent = `Priority: ${payload.priority || 'Normal'} · Deadline: ${payload.deadline || 'Not set'} · Supervisor: ${payload.supervisor || 'Boss AI'} · Completion: ${completion}%`;
       card.append(facts);
 
       if (task.last_error) {
@@ -206,10 +208,11 @@
     button.disabled = true;
     try {
       say('Saving task to the existing Supabase queue…');
+      pendingIdempotencyKey ||= `colorpopmart:${agentKey}:${crypto.randomUUID()}`;
       const result = await edge('nexus-safe-queue', 'POST', {
         department: departmentForAgent[agentKey] || 'Operations',
         action_type: action,
-        idempotency_key: `colorpopmart:${agentKey}:${crypto.randomUUID()}`,
+        idempotency_key: pendingIdempotencyKey,
         payload: {
           agent_key: agentKey,
           assigned_agent_name: agent.agent_name,
@@ -220,6 +223,7 @@
           completion_percentage: 0
         }
       });
+      pendingIdempotencyKey = null;
       form.reset();
       await load();
       say(`Task ${result.task_id} saved in safe mode. It has not changed Shopify.`);
