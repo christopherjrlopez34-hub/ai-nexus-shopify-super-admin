@@ -92,7 +92,10 @@ function ensureNoUserErrors(payload: any) {
 }
 
 function configuredShopDomain(): string {
-  return process.env.SHOPIFY_STORE_DOMAIN!.replace(/^https?:\\/\\//i, "").replace(/\\/$/, "");
+  const configured = process.env.SHOPIFY_STORE_DOMAIN!;
+  const withoutProtocol = configured.startsWith("https://") ? configured.slice(8)
+    : configured.startsWith("http://") ? configured.slice(7) : configured;
+  return withoutProtocol.replace(new RegExp("/+$"), "");
 }
 
 async function audit(owner: string, action: string, details: Record<string, unknown>, taskId?: string) {
