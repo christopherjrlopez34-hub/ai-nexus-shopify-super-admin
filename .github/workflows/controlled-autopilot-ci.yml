@@ -1,4 +1,5 @@
 name: Controlled Autopilot CI
+# Final verification includes the latest schema, revenue and webhook safeguards.
 
 on:
   push:
