@@ -46,7 +46,7 @@ The Worker reuses the existing ColorPopMart Nexus schema. It does not create or 
 
 - Add `GEMINI_API_KEY` as a Supabase Edge Function secret. Never paste it into the repository or chat.
 - Deploy `nexus-safe-queue`, `nexus-run-simulated-task`, and `shopify-webhook` after this pull request is reviewed and merged.
-- Gemini creates draft task output only. It does not publish products, message customers, spend money, issue refunds, or change Shopify records.
+- The existing `nexus-run-simulated-task` function now returns structured JSON for each registered agent persona and supports an authenticated GET health ping.\n- Customer-facing, publishing, financial or external-action drafts are routed to `nexus_approvals` as `AI_DRAFT_REVIEW`; approving/rejecting that item reviews the draft only and never executes a Shopify mutation.\n- Gemini creates draft task output only. It does not publish products, message customers, spend money, issue refunds, or change Shopify records.
 - Verify a real owner-authenticated test task and confirm the output, task state, execution ledger and audit record are saved.
 
 ## Revenue and profit integrity
