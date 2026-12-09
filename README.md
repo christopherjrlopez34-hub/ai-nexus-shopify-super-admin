@@ -5,7 +5,7 @@ Live Shopify dashboard with owner-approved inventory, product, and variant edits
 ## Setup
 
 1. Create a Shopify custom app with `read_products`, `write_products`, `read_inventory`, and `write_inventory` scopes.
-2. Create a Supabase project, run `supabase/migration.sql`, then run `supabase/migrations/20261208_approval_deduplication.sql`. Create the configured owner user.
+2. Create a Supabase project. In the Supabase SQL Editor, run `supabase/migration.sql` first, then `supabase/migrations/20261208_approval_deduplication.sql`. Create the configured owner user.
 3. Copy `.env.example` to `.env` and set only server-side secrets plus the owner UUID.
 4. Run `npm install && npm run typecheck && npm run dev`, then open `http://localhost:8787` and sign in.
 
