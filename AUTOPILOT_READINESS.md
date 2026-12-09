@@ -30,7 +30,7 @@ This audit inspected the repository source, Supabase public-table metadata and r
 - Revenue ledger currently contains 0 rows.
 - Shopify webhook event table currently contains 0 rows.
 - Approval table currently contains 0 rows.
-- The simulated task runner explicitly uses `NEXUS_RULE_BASED_TEMPLATE`; its output is not an AI-model response.
+- The task runner has been switched to Google Gemini (`gemini-3.5-flash-lite`) for draft-only execution. The function is deployed as version 11 and requires the `GEMINI_API_KEY` Supabase secret before it can make a provider call.
 - A previous task records an OpenAI HTTP 429 error stating that no API credits remained. Provider readiness must be rechecked before claiming model execution.
 - No pg_cron extension or persistent scheduled worker was found in the inspected database. The deployed Edge Functions are request-driven; their presence alone does not establish background scheduling.
 - The webhook receiver is deployed and validates Shopify HMAC, but zero stored events means webhook delivery/registration has not been verified.
@@ -52,11 +52,15 @@ This audit inspected the repository source, Supabase public-table metadata and r
 - Added AI Fleet and Task Queue sections to `public/index.html`.
 - Added responsive styling for the new sections.
 - Updated `nexus-safe-queue` to return saved task payload, quality report, error, and agent status fields.
-- Added a GitHub Actions workflow for TypeScript type-checking and browser JavaScript syntax checks.
+- Added a GitHub Actions workflow for TypeScript type-checking, browser JavaScript syntax checks, and Deno linting of the Gemini Edge Function.
+- Added the Gemini Edge Function source to version control and pinned its Supabase JS import to `2.120.0`.
+- Added `SUPABASE_GEMINI_SETUP.md` with secure secret-configuration instructions and Auth hardening steps.
+- Updated the task UI to label Gemini-generated drafts accurately.
+- Revoked authenticated SELECT on internal audit, execution-ledger, and inventory-job tables; RLS remains enabled and service-role backend access remains available.
 
 ## Required before genuine AI autonomy
 
-1. Verify and restore the configured AI provider's usable API credits or explicitly configure another supported provider. Do not treat template output as model output.
+1. Add `GEMINI_API_KEY` as a Supabase Edge Function secret using the secure instructions in `SUPABASE_GEMINI_SETUP.md`; verify one test draft returns a successful Gemini response.
 2. Reconcile the ten existing agent records with the requested operational roles without deleting existing records or silently changing their missions.
 3. Implement durable task assignment, priority, deadline, progress, supervisor, and work-history semantics; keep existing metadata backward-compatible.
 4. Add a persistent worker/scheduler with leases, retry limits, dead-letter handling, idempotency, and observable run outcomes. Do not rely on an in-process timer for production scheduling.
@@ -64,9 +68,9 @@ This audit inspected the repository source, Supabase public-table metadata and r
 6. Register and verify the required Shopify webhooks for the correct store; process order, refund, and transaction events idempotently.
 7. Populate revenue only from verified Shopify/payment records; reconcile refunds, fees, currency, and costs before reporting profit.
 8. Keep publishing, price changes, inventory mutations, spending, refunds, and customer messages behind explicit owner approval.
-9. Review Supabase RLS and Auth advisor findings before production rollout.
+9. Enable Supabase Auth leaked-password protection in Dashboard > Authentication > Password Security, then rerun the security advisor. Review remaining GraphQL schema-visibility warnings; the remaining tables retain owner-scoped RLS policies.
 10. Run automated tests and a development-store acceptance test before merging to `main` or deploying production.
 
 ## Safety boundary
 
-This branch is a development change. It does not enable live AI execution, does not register Shopify webhooks, does not add revenue records, does not run a scheduler, and does not make any Shopify mutation.
+This branch is a development change. The Gemini draft runner is deployed but cannot authenticate until `GEMINI_API_KEY` is added to Supabase secrets. It does not register Shopify webhooks, add revenue records, run a scheduler, or make Shopify mutations.
