@@ -49,7 +49,7 @@
             <article class="metric"><span>VERIFIED ORDERS</span><strong id="revenueOrders">—</strong><small>Reconciled Shopify records</small></article>
             <article class="metric"><span>ORDER TOTAL</span><strong id="revenueGross">—</strong><small>Shopify total at order creation</small></article>
             <article class="metric"><span>CURRENT TOTAL</span><strong id="revenueCurrent">—</strong><small>Shopify current total after adjustments</small></article>
-            <article class="metric"><span>PROFIT</span><strong id="revenueProfit">NOT VERIFIED</strong><small>Withheld until costs and fees reconcile</small></article>
+            <article class="metric"><span>CONTRIBUTION</span><strong id="revenueProfit">INCOMPLETE</strong><small>After COGS, shipping, packaging and verified fees</small></article>
           </div>
           <div class="notice"><b>Profit safeguard.</b> Payment fees and verified landed costs are not yet reconciled. The system will not label revenue as profit or treat missing costs as zero.<p id="revenueWarning" class="muted">Profit data has not been checked.</p></div>
           <div class="panel edit-panel">
@@ -66,7 +66,7 @@
             </form>
           </div>
           <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>VARIANT</th><th>SKU</th><th>LANDED COST</th><th>SHIPPING</th><th>PACKAGING</th><th>MIN MARGIN</th></tr></thead><tbody id="unitCostRows"><tr><td colspan="6" class="empty">No owner-entered unit costs saved.</td></tr></tbody></table></div></div>
-          <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>ORDER</th><th>DATE</th><th>ORDER TOTAL</th><th>CURRENT TOTAL</th><th>REFUNDS</th><th>COST STATUS</th></tr></thead><tbody id="revenueRows"><tr><td colspan="6" class="empty">Sign in to load verified revenue records.</td></tr></tbody></table></div></div>
+          <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>ORDER</th><th>DATE</th><th>ORDER TOTAL</th><th>CURRENT TOTAL</th><th>REFUNDS</th><th>FEES</th><th>COGS</th><th>CONTRIBUTION</th></tr></thead><tbody id="revenueRows"><tr><td colspan="8" class="empty">Sign in to load verified revenue records.</td></tr></tbody></table></div></div>
           <p id="revenueStatus" class="muted" role="status" aria-live="polite"></p>
         </section>
         <section id="inventory" class="section-block">
