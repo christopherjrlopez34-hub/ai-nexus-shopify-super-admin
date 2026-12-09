@@ -5,13 +5,16 @@ import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import path from "node:path";
+import { createHash } from "node:crypto";
 
 const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"] as const;
 for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 
 const app = express();
 const port = Number(process.env.PORT || 8787);
-const apiVersion = process.env.SHOPIFY_API_VERSION || "2025-01";
+const apiVersion = process.env.SHOPIFY_API_VERSION || "2026-10";
+const supportedShopifyApiVersions = new Set(["2026-01", "2026-04", "2026-07", "2026-10"]);
+if (!supportedShopifyApiVersions.has(apiVersion)) throw new Error(`SHOPIFY_API_VERSION ${apiVersion} is not supported for production. Use a currently supported stable version.`);
 const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const authClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
 
@@ -53,6 +56,11 @@ function ownerId(req: OwnerRequest): string {
   return req.ownerId;
 }
 
+class ShopifyAccessRestrictedError extends Error {
+  readonly statusCode = 423;
+  constructor(message: string) { super(message); this.name = "ShopifyAccessRestrictedError"; }
+}
+
 async function shopify(query: string, variables: Record<string, unknown> = {}) {
   const domain = process.env.SHOPIFY_STORE_DOMAIN!.replace(/^https?:\/\//i, "").replace(/\/$/, "");
   if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\.myshopify\.com$/.test(domain)) throw new Error("SHOPIFY_STORE_DOMAIN must be a *.myshopify.com domain.");
@@ -61,9 +69,19 @@ async function shopify(query: string, variables: Record<string, unknown> = {}) {
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": process.env.SHOPIFY_ADMIN_TOKEN! },
     body: JSON.stringify({ query, variables }),
   });
-  const body = await response.json() as { data?: any; errors?: Array<{ message: string }> };
-  if (!response.ok) throw new Error(`Shopify API returned HTTP ${response.status}.`);
-  if (body.errors?.length) throw new Error(body.errors.map(e => e.message).join("; "));
+  const raw = await response.text();
+  let body: { data?: any; errors?: Array<{ message: string }> };
+  try { body = JSON.parse(raw) as typeof body; }
+  catch { throw new Error(`Shopify returned a non-JSON response (HTTP ${response.status}).`); }
+  const messages = (body.errors || []).map(e => e.message);
+  const diagnostic = [raw, ...messages].join(" ").toLowerCase();
+  if (diagnostic.includes("shop is under review") ||
+      ((response.status === 403 || response.status === 423) && diagnostic.includes("access denied"))) {
+    throw new ShopifyAccessRestrictedError("Shopify has restricted Admin API access while this store is under review. The app will not retry or bypass this restriction. Store data will become available after Shopify restores access.");
+  }
+  if (!response.ok) throw new Error(`Shopify API returned HTTP ${response.status}: ${messages.join("; ") || "request rejected"}`);
+  if (messages.length) throw new Error(messages.join("; "));
+  if (!body.data) throw new Error("Shopify returned no GraphQL data.");
   return body.data;
 }
 
@@ -95,16 +113,38 @@ app.get("/api/shop-data", verifyOwner, async (_req: OwnerRequest, res) => {
       } } }
     }`);
     res.json(data);
-  } catch (error) { res.status(502).json({ error: error instanceof Error ? error.message : "Shopify read failed." }); }
+  } catch (error) { const status = error instanceof ShopifyAccessRestrictedError ? error.statusCode : 502; res.status(status).json({ error: error instanceof Error ? error.message : "Shopify read failed.", code: error instanceof ShopifyAccessRestrictedError ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_READ_FAILED", storeAccess: error instanceof ShopifyAccessRestrictedError ? "restricted" : "unknown" }); }
 });
 
-async function createApproval(owner: string, actionType: string, title: string, payload: Record<string, unknown>, res: Response) {
-  const { data, error } = await db.from("approval_requests").insert({ owner_id: owner, action_type: actionType, title, payload, status: "pending" }).select("id,title,action_type,payload,status,created_at").single();
-  if (error) return res.status(500).json({ error: "Could not queue approval. Apply the migration and check server configuration." });
-  await audit(owner, "SHOPIFY_CHANGE_QUEUED", { approval_id: data.id, action_type: actionType, title });
-  return res.status(201).json({ approval: data });
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
+async function createApproval(owner: string, actionType: string, title: string, payload: Record<string, unknown>, res: Response) {
+  const idempotencyKey = createHash("sha256").update(`${actionType}:${stableStringify(payload)}`).digest("hex");
+  const columns = "id,title,action_type,payload,status,created_at";
+  const { data: existing, error: lookupError } = await db.from("approval_requests")
+    .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).in("status", ["pending", "executing"]).maybeSingle();
+  if (lookupError) return res.status(500).json({ error: "Could not check for an existing approval. Verify the latest database migration." });
+  if (existing) return res.status(200).json({ approval: existing, deduplicated: true });
+
+  const { data, error } = await db.from("approval_requests")
+    .insert({ owner_id: owner, action_type: actionType, title, payload, status: "pending", idempotency_key: idempotencyKey })
+    .select(columns).single();
+  if (error) {
+    const { data: raced } = await db.from("approval_requests")
+      .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).in("status", ["pending", "executing"]).maybeSingle();
+    if (raced) return res.status(200).json({ approval: raced, deduplicated: true });
+    return res.status(500).json({ error: "Could not queue approval. Apply the latest migration and check server configuration." });
+  }
+  await audit(owner, "SHOPIFY_CHANGE_QUEUED", { approval_id: data.id, action_type: actionType, title });
+  return res.status(201).json({ approval: data, deduplicated: false });
+}
 app.post("/api/approvals/inventory", verifyOwner, async (req: OwnerRequest, res) => {
   const parsed = inventorySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid inventory update." });
@@ -178,7 +218,12 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     await db.from("approval_requests").update({ status: "failed", error_message: message }).eq("id", item.id).eq("owner_id", owner);
     await audit(owner, "SHOPIFY_CHANGE_EXECUTION_FAILED", { approval_id: item.id, action_type: item.action_type, error: message });
-    return res.status(502).json({ error: message, status: "failed" });
+    const restricted = error instanceof ShopifyAccessRestrictedError;
+    return res.status(restricted ? 423 : 502).json({
+      error: message,
+      code: restricted ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_WRITE_FAILED",
+      status: "failed",
+    });
   }
 });
 
