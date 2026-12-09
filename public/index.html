@@ -6,7 +6,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500;600&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script><script defer src="/autopilot.js"></script>
 </head>
 <body>
   <div class="shell">
@@ -18,6 +18,8 @@
         <a class="nav-link" href="#inventory" data-section="inventory"><span>▤</span> Inventory</a>
         <a class="nav-link" href="#catalog" data-section="catalog"><span>◇</span> Catalog edits</a>
         <a class="nav-link" href="#approvals" data-section="approvals"><span>✓</span> Approval queue <b id="pendingCount" class="nav-count">0</b></a>
+        <a class="nav-link" href="#agents" data-section="agents"><span>◎</span> AI Fleet</a>
+        <a class="nav-link" href="#tasks" data-section="tasks"><span>☷</span> Task Queue</a>
       </nav>
       <div class="sidebar-foot"><span class="secure-icon">●</span><span>Owner-gated changes<small>No autonomous writes</small></span></div>
     </aside>
@@ -58,7 +60,37 @@
           <div class="section-heading"><div><div class="eyebrow">HUMAN-IN-THE-LOOP</div><h2>Approval queue</h2><p>Pending requests do not change Shopify. Approving executes the displayed payload.</p></div><button id="refreshApprovals" class="button secondary">Refresh queue</button></div>
           <div id="approvalList" class="approval-list"><div class="panel empty">No requests loaded.</div></div>
         </section>
-        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval.</footer>
+        <section id="agents" class="section-block">
+          <div class="section-heading">
+            <div><div class="eyebrow">DIVISION 001</div><h2>Registered agent fleet</h2><p>These are the existing database agent records. Registered does not mean currently executing.</p></div>
+            <button id="autopilotRefresh" class="button secondary" type="button">Refresh fleet</button>
+          </div>
+          <div class="metrics">
+            <article class="metric"><span>ACTIVE AGENT RECORDS</span><strong id="agentCount">—</strong><small>Loaded from Supabase</small></article>
+            <article class="metric"><span>PERSISTED TASKS</span><strong id="taskCount">—</strong><small>Loaded from the task queue</small></article>
+            <article class="metric"><span>SAFE-MODE TASKS</span><strong id="simulatedCount">—</strong><small>No live Shopify changes</small></article>
+            <article class="metric"><span>AI MODEL EXECUTION</span><strong>BLOCKED</strong><small>Last recorded provider error: no API credits</small></article>
+          </div>
+          <div class="notice"><b>Safe-mode limitation:</b> the existing task runner currently produces rule-based template drafts, not genuine AI-model output. No agent is represented as running autonomously here.</div>
+          <div id="agentGrid" class="agent-grid"><p class="empty">Sign in to load the registered agent records.</p></div>
+        </section>
+
+        <section id="tasks" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">PERSISTENT WORKFLOW</div><h2>Task Queue</h2><p>Create and save a task against an existing agent. New tasks remain in safe mode.</p></div></div>
+          <article class="panel edit-panel">
+            <div class="panel-title"><div><span class="eyebrow">NEW TASK</span><h3>Assign work to an agent</h3></div><span class="owner-tag">SAFE MODE ONLY</span></div>
+            <form id="taskCreateForm" class="form-grid">
+              <label class="wide">Agent<select id="taskAgent" required><option value="">Loading registered agents…</option></select></label>
+              <label>Task title<input id="taskAction" maxlength="120" required placeholder="Example: Audit product descriptions"></label>
+              <label>Priority<select id="taskPriority"><option>Normal</option><option>High</option><option>Critical</option><option>Low</option></select></label>
+              <label>Deadline<input id="taskDeadline" type="date"></label>
+              <label class="wide">Task details<textarea id="taskDescription" rows="3" required maxlength="1200" placeholder="Describe the work and expected deliverable."></textarea></label>
+              <div class="form-end wide"><span class="muted">Boss AI is recorded as supervisor metadata; automated AI orchestration is not yet active.</span><button class="button primary" type="submit">Save task to queue</button></div>
+            </form>
+          </article>
+          <div id="taskQueue" class="approval-list"><p class="empty">Sign in to load persisted tasks.</p></div>
+        </section>
+        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval. Agent tasks currently run in safe template mode only.</footer>
       </div>
     </main>
   </div>
