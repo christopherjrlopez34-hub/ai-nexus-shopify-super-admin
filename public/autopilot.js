@@ -153,7 +153,9 @@
         card.append(details);
         const note = document.createElement('p');
         note.className = 'agent-result';
-        note.textContent = 'Template-generated draft. This is not an AI-model response and does not represent live Shopify execution.';
+        note.textContent = task.quality_report?.provider === 'google_gemini'
+          ? `Gemini AI draft · ${task.quality_report.model || 'configured model'}. Draft only; no Shopify action was performed. Quality gate: ${task.quality_report.quality_gate?.passed ? 'passed' : 'needs review'}.`
+          : 'Template-generated draft. This is not an AI-model response and does not represent live Shopify execution.';
         card.append(note);
       } else if (task.status === 'SIMULATED') {
         const actions = document.createElement('div');
@@ -161,14 +163,14 @@
         const run = document.createElement('button');
         run.type = 'button';
         run.className = 'button secondary';
-        run.textContent = 'Generate safe template draft';
+        run.textContent = 'Generate Gemini AI draft';
         run.addEventListener('click', async () => {
           run.disabled = true;
           try {
             say('Generating and saving a safe template draft…');
             await edge('nexus-run-simulated-task', 'POST', { task_id: task.id });
             await load();
-            say('Safe template draft saved. No AI model or Shopify write was used.');
+            say('Gemini AI draft saved for review. No Shopify write or external action was performed.');
           } catch (error) {
             run.disabled = false;
             say(error.message, true);
