@@ -368,4 +368,132 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   }
 });
 
+function amountFromMoneySet(value: any): { amount: number; currency: string } | null {
+  const money = value?.shopMoney;
+  const amount = Number(money?.amount);
+  const currency = typeof money?.currencyCode === "string" ? money.currencyCode : "";
+  return Number.isFinite(amount) && currency ? { amount, currency } : null;
+}
+
+app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
+  const { data, error } = await db.from("nexus_revenue_ledger")
+    .select("source_type,is_verified,currency_code,gross_amount,fees_amount,net_amount,metadata,recorded_at")
+    .eq("shop_domain", configuredShopDomain())
+    .eq("source_type", "SHOPIFY_ORDER")
+    .order("recorded_at", { ascending: false })
+    .limit(5000);
+  if (error) return res.status(500).json({ error: "Could not read the existing Nexus revenue ledger." });
+  const verified = (data ?? []).filter(row => row.is_verified === true);
+  const totals = new Map<string, { orders: number; order_total: number; current_total: number; refunds: number; discounts: number }>();
+  for (const row of verified) {
+    const currency = String(row.currency_code || "USD").trim();
+    const current = totals.get(currency) || { orders: 0, order_total: 0, current_total: 0, refunds: 0, discounts: 0 };
+    const metadata = (row.metadata || {}) as Record<string, any>;
+    current.orders += 1;
+    current.order_total += Number(row.gross_amount || 0);
+    current.current_total += Number(row.net_amount || 0);
+    current.refunds += Number(metadata.refund_amount || 0);
+    current.discounts += Number(metadata.discount_amount || 0);
+    totals.set(currency, current);
+  }
+  res.json({
+    source: "verified Shopify order records",
+    order_count: verified.length,
+    currencies: Array.from(totals.entries()).map(([currency, values]) => ({ currency, ...values })),
+    profit_status: "INCOMPLETE",
+    profit_reason: "Payment processing fees and verified per-variant landed costs have not yet been reconciled. Net profit is intentionally not calculated.",
+    fees_verified: false,
+    cogs_verified: false,
+    records: verified
+  });
+});
+
+app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
+  try {
+    const data = await shopify(`query RevenueReconciliation {
+      orders(first: 100, sortKey: CREATED_AT, reverse: true) {
+        edges { node {
+          id name createdAt processedAt currencyCode displayFinancialStatus
+          totalPriceSet { shopMoney { amount currencyCode } }
+          currentTotalPriceSet { shopMoney { amount currencyCode } }
+          totalRefundedSet { shopMoney { amount currencyCode } }
+          totalDiscountsSet { shopMoney { amount currencyCode } }
+        } }
+      }
+    }`);
+    const orders = data?.orders?.edges ?? [];
+    let inserted = 0;
+    let updated = 0;
+    let skipped = 0;
+    for (const edge of orders) {
+      const order = edge?.node;
+      const gross = amountFromMoneySet(order?.totalPriceSet);
+      const current = amountFromMoneySet(order?.currentTotalPriceSet);
+      const refunds = amountFromMoneySet(order?.totalRefundedSet);
+      const discounts = amountFromMoneySet(order?.totalDiscountsSet);
+      if (!order?.id || !gross || !current || gross.currency !== current.currency) {
+        skipped += 1;
+        continue;
+      }
+      const currency = gross.currency;
+      const metadata = {
+        order_name: String(order.name || ""),
+        processed_at: order.processedAt || null,
+        financial_status: order.displayFinancialStatus || "UNKNOWN",
+        refund_amount: refunds?.amount ?? null,
+        discount_amount: discounts?.amount ?? null,
+        fees_verified: false,
+        cogs_verified: false,
+        profit_calculation: "WITHHELD_PENDING_COST_AND_FEE_RECONCILIATION",
+        source: "Shopify Admin GraphQL",
+        synced_at: new Date().toISOString()
+      };
+      const record = {
+        shop_domain: configuredShopDomain(),
+        source_type: "SHOPIFY_ORDER",
+        is_verified: true,
+        external_ref: String(order.id),
+        currency_code: currency,
+        gross_amount: gross.amount,
+        fees_amount: 0,
+        net_amount: current.amount,
+        metadata,
+        recorded_at: order.processedAt || order.createdAt || new Date().toISOString()
+      };
+      const { data: existing, error: lookupError } = await db.from("nexus_revenue_ledger")
+        .select("id")
+        .eq("shop_domain", configuredShopDomain())
+        .eq("source_type", "SHOPIFY_ORDER")
+        .eq("external_ref", String(order.id))
+        .maybeSingle();
+      if (lookupError) throw new Error("Could not check for a previously reconciled Shopify order.");
+      if (existing) {
+        const { error: updateError } = await db.from("nexus_revenue_ledger").update(record).eq("id", existing.id);
+        if (updateError) throw new Error("Could not update a Shopify order in the Nexus revenue ledger.");
+        updated += 1;
+      } else {
+        const { error: insertError } = await db.from("nexus_revenue_ledger").insert(record);
+        if (insertError) throw new Error("Could not save a Shopify order to the Nexus revenue ledger.");
+        inserted += 1;
+      }
+    }
+    await audit(ownerId(req), "SHOPIFY_REVENUE_SYNC_COMPLETED", {
+      orders_received: orders.length, inserted, updated, skipped,
+      fees_verified: false, cogs_verified: false, profit_calculated: false
+    });
+    return res.json({
+      ok: true, source: "Shopify Admin GraphQL", orders_received: orders.length,
+      inserted, updated, skipped, page_limit: 100,
+      profit_status: "INCOMPLETE",
+      message: "Verified Shopify order totals were reconciled. Payment fees and landed costs remain unverified, so profit is not calculated."
+    });
+  } catch (error) {
+    const restricted = error instanceof ShopifyAccessRestrictedError;
+    return res.status(restricted ? 423 : 502).json({
+      error: error instanceof Error ? error.message : "Shopify revenue sync failed.",
+      code: restricted ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_REVENUE_SYNC_FAILED"
+    });
+  }
+});
+
 app.listen(port, () => console.log(`NEXUS Shopify operations app listening on http://localhost:${port}`));
