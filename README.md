@@ -1,29 +1,59 @@
 # NEXUS Shopify Command Center
 
-Live Shopify dashboard with owner-approved inventory, product, and variant edits. No demo or simulated operations.
+Production-minded, single-store Shopify command center for ColorPopMart. Live writes require owner approval. The Gemini task runner is draft-only.
 
-## Setup
+## Existing ColorPopMart environment
 
-1. Create a Shopify custom app with `read_products`, `write_products`, `read_inventory`, and `write_inventory` scopes.
-2. Create a Supabase project. In the Supabase SQL Editor, run `supabase/migration.sql` first, then `supabase/migrations/20261208_approval_deduplication.sql`. Create the configured owner user.
-3. Copy `.env.example` to `.env` and set only server-side secrets plus the owner UUID.
-4. Run `npm install && npm run typecheck && npm run dev`, then open `http://localhost:8787` and sign in.
+This repository is aligned to the existing Supabase Nexus schema:
+- `nexus_tasks`
+- `nexus_approvals`
+- `nexus_audit_logs`
+- `nexus_execution_ledger`
+- `nexus_execution_claims`
+- `nexus_revenue_ledger`
+- `nexus_division_agents`
+- `sku_unit_economics`
+- `shopify_webhook_events`
 
-## Behavior
+**Do not run `supabase/migrations/20261208_approval_deduplication.sql` against the existing ColorPopMart project.** It targets the retired `approval_requests` table. This repair reuses the existing Nexus tables and unique indexes and intentionally contains no database migration.
 
-- Inventory, product, and variant screens use live Shopify API data.
-- Listings are capped to 100 products and 100 variants per product; add pagination for larger stores.
-- Proposed writes enter Supabase's approval queue and are not executed until the authenticated owner approves them.
-- Inventory writes use Shopify's `compareQuantity` guard.
-- Approvals and failures are recorded in the audit log.
+## Required Shopify scopes
 
+Keep the existing product and inventory scopes and add `read_orders` for verified order, refund, line-item and Shopify Payments transaction data. Shopify only exposes orders from the default recent-access window unless the app is granted `read_all_orders`; older history may require Shopify approval. Webhook topics also require their corresponding scopes.
 
-## Production-hardening notes
+After changing requested scopes in the Shopify app configuration, update/re-authorize the custom app so the server-side Admin API token actually receives them. A declared scope that has not been approved and granted does not enable access.
 
-- The default Admin GraphQL API version is `2026-10`; keep it on a supported stable quarterly version.
-- Pending and currently executing identical approval payloads are deduplicated by a deterministic key and a database unique index.
-- Shopify's `Shop is under review` / Admin API access-denied response is surfaced as a restricted-store state. The app does not retry around or bypass Shopify's restriction; wait for Shopify to restore access.
-- This repository is a single-store custom-app integration using a server-side Admin API token and Supabase owner authentication. It is not the separate Prisma/OAuth scaffold. Do not add Prisma models or OAuth routes without an intentional architecture migration.
-- Real order margins/COGS, abandoned-cart dispatch, and marketing automations are not implemented by this repository yet. Do not display estimated values as verified sales or profit.
+## Server setup
 
-Keep secrets off the browser and test in a Shopify development store before production use.
+1. Set server-side environment variables from `.env.example`, including Shopify store domain, Admin API token, API version `2026-10`, Supabase URL/service key and owner UUID.
+2. Keep all Shopify and Supabase service credentials server-side; never expose them in browser JavaScript.
+3. Run `npm install`, `npm run typecheck`, and `npm run dev`.
+4. Sign in as the configured owner.
+
+## Gemini and Edge Functions
+
+- Add `GEMINI_API_KEY` as a Supabase Edge Function secret. Never paste it into the repository or chat.
+- Deploy `nexus-safe-queue`, `nexus-run-simulated-task`, and `shopify-webhook` after this pull request is reviewed and merged.
+- Gemini creates draft task output only. It does not publish products, message customers, spend money, issue refunds, or change Shopify records.
+- Verify a real owner-authenticated test task and confirm the output, task state, execution ledger and audit record are saved.
+
+## Revenue and profit integrity
+
+- `POST /api/revenue/sync` reconciles up to the latest 100 Shopify orders into the existing `nexus_revenue_ledger`. It is a manual sync; it is not a background scheduler.
+- Shopify order totals, current totals and refunds are sourced from Shopify. Product-level revenue uses Shopify line-item prices after discounts and before taxes, with refunded/removed quantities excluded.
+- Enter real per-variant landed product cost, outbound shipping and packaging costs in the Unit Economics panel. These are stored as owner-entered, non-simulated values.
+- Transaction fee amounts are marked verified only when Shopify Payments provides transaction fee records. Other payment gateways need their own authoritative fee source.
+- Gross profit and contribution are only displayed when their source data is complete. Net profit is withheld until overhead, marketing, subscription, tax and other operating expenses are reconciled.
+- The latest 100 orders are synced per action. Older history may require `read_all_orders` and a paginated historical reconciliation workflow.
+
+## Webhooks
+
+The webhook receiver validates Shopify HMAC signatures and deduplicates event IDs in `shopify_webhook_events`. The command center can queue registration of order, refund, transaction, product and uninstall subscriptions; the actual Shopify subscription changes happen only after owner approval. After registration, verify delivery and event freshness. The receiver stores verified event summaries; the manual revenue sync remains the source for full order reconciliation.
+
+## Operational safeguards
+
+- Inventory, product and variant changes enter the existing Nexus approval queue.
+- Persistent live execution claims prevent duplicate Shopify writes.
+- Shopify API restrictions are surfaced; the app does not retry around or bypass Shopify's access restrictions.
+- The integration is single-store and uses a server-side Admin API token. It is not a Prisma/OAuth multi-tenant scaffold.
+- Test on a development store and review all CI checks before production deployment.
