@@ -188,7 +188,10 @@ async function createApproval(owner: string, actionType: string, title: string, 
     .select("id,task_id,decision,proposed_diff,created_at")
     .eq("task_id", task.id)
     .maybeSingle();
-  if (approvalLookupError) return res.status(500).json({ error: "Could not check the existing Nexus approval." });
+  if (approvalLookupError) {
+    await db.from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Approval lookup failed; inspect before retrying.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+    return res.status(500).json({ error: "Could not check the existing Nexus approval." });
+  }
   if (existingApproval) {
     const diff = existingApproval.proposed_diff as Record<string, unknown>;
     return res.status(200).json({
@@ -222,6 +225,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
       deduplicated: true
     });
     console.error("Nexus approval insert failed:", approvalInsertError.message);
+    await db.from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Approval record creation failed; inspect before retrying.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
     return res.status(500).json({ error: "Task was saved, but its approval record could not be created. Inspect the Nexus task before retrying." });
   }
 
@@ -373,6 +377,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const { error: claimCompleteError } = await db.from("nexus_execution_claims")
       .update({ claim_state: "COMPLETED", resolved_at: completedAt })
       .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
+    if (claimCompleteError) console.error("Nexus execution claim completion failed:", claimCompleteError.message);
     const { error: ledgerError } = await db.from("nexus_execution_ledger").upsert({
       idempotency_key: task.idempotency_key, task_id: task.id, shop_domain: item.shop_domain,
       mode: "LIVE", outcome_status: "SUCCEEDED", result_summary: { action_type: actionType, result },
