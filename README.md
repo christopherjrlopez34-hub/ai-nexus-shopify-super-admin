@@ -15,7 +15,7 @@ This repository is aligned to the existing Supabase Nexus schema:
 - `sku_unit_economics`
 - `shopify_webhook_events`
 
-**Do not run `supabase/migrations/20261208_approval_deduplication.sql` against the existing ColorPopMart project.** It targets the retired `approval_requests` table. This repair reuses the existing Nexus tables and unique indexes and intentionally contains no database migration.
+**Do not run `supabase/migrations/20261208_approval_deduplication.sql` against the existing ColorPopMart project.** It targets the retired `approval_requests` table. This repair reuses the existing Nexus tables and unique indexes and intentionally contains no database migration. This repository is not a fresh-Supabase bootstrap: a new environment must first be provisioned with the same Nexus schema and constraints from the authoritative existing project schema before the application is started. The legacy `approval_requests` / `audit_log` scaffold is not compatible with this branch.
 
 ## Required Shopify scopes
 
