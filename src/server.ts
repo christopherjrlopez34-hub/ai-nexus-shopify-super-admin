@@ -5,7 +5,7 @@ import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"] as const;
 for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
@@ -236,7 +236,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
   });
 }
 app.post("/api/approvals/webhooks", verifyOwner, async (req: OwnerRequest, res) => {
-  return createApproval(ownerId(req), "WEBHOOKS_REGISTER", "Register Shopify order, refund, transaction, product and uninstall webhooks", {}, res);
+  return createApproval(ownerId(req), "WEBHOOKS_REGISTER", "Register Shopify order, refund, transaction, product and uninstall webhooks", { request_id: randomUUID() }, res);
 });
 app.post("/api/approvals/inventory", verifyOwner, async (req: OwnerRequest, res) => {
   const parsed = inventorySchema.safeParse(req.body);
