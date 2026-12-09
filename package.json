@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "dev:worker": "wrangler dev",
     "deploy": "wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "worker:check": "wrangler deploy --dry-run"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
