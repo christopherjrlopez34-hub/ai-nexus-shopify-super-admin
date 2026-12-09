@@ -32,6 +32,15 @@ const variantSchema = z.object({
   changes: z.object({ price: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).optional(), compareAtPrice: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).nullable().optional(), sku: z.string().max(255).optional(), barcode: z.string().max(255).optional() }).refine(v => Object.keys(v).length > 0, "Provide at least one variant field to update."),
 });
 const decisionSchema = z.object({ decision: z.enum(["approved", "rejected"]) });
+const unitEconomicsSchema = z.object({
+  variantId: z.string().trim().min(1).max(255),
+  sku: z.string().trim().max(255).optional(),
+  cogsLanded: z.number().finite().min(0).max(1000000),
+  shippingCost: z.number().finite().min(0).max(1000000),
+  packagingCost: z.number().finite().min(0).max(1000000),
+  minMarginPct: z.number().finite().min(0).max(100),
+  currencyCode: z.string().trim().regex(/^[A-Z]{3}$/)
+});
 
 app.use(helmet({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"], "style-src": ["'self'", "'unsafe-inline'"] } } }));
 app.use(express.json({ limit: "100kb" }));
@@ -371,6 +380,48 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   }
 });
 
+app.get("/api/unit-economics", verifyOwner, async (req: OwnerRequest, res) => {
+  const { data, error } = await db.from("sku_unit_economics")
+    .select("id,variant_id,sku,cogs_landed,shipping_cost,packaging_cost,min_margin_pct,lead_time_days,reorder_point,safety_stock,currency_code,is_simulated,updated_at")
+    .eq("owner_user_id", ownerId(req))
+    .eq("shop_domain", configuredShopDomain())
+    .order("updated_at", { ascending: false });
+  if (error) return res.status(500).json({ error: "Could not load saved unit economics." });
+  res.json({ costs: data ?? [] });
+});
+
+app.post("/api/unit-economics", verifyOwner, async (req: OwnerRequest, res) => {
+  const parsed = unitEconomicsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid unit cost data." });
+  const p = parsed.data;
+  const owner = ownerId(req);
+  const record = {
+    owner_user_id: owner,
+    shop_domain: configuredShopDomain(),
+    variant_id: p.variantId,
+    sku: p.sku || null,
+    cogs_landed: p.cogsLanded,
+    shipping_cost: p.shippingCost,
+    packaging_cost: p.packagingCost,
+    min_margin_pct: p.minMarginPct,
+    currency_code: p.currencyCode,
+    is_simulated: false,
+    updated_at: new Date().toISOString()
+  };
+  const { data, error } = await db.from("sku_unit_economics")
+    .upsert(record, { onConflict: "owner_user_id,shop_domain,variant_id,is_simulated" })
+    .select("id,variant_id,sku,cogs_landed,shipping_cost,packaging_cost,min_margin_pct,currency_code,is_simulated,updated_at")
+    .single();
+  if (error) return res.status(500).json({ error: "Could not save verified unit economics. Check the existing unique index and owner configuration." });
+  await audit(owner, "SKU_UNIT_ECONOMICS_UPDATED", {
+    variant_id: p.variantId, sku: p.sku || null, currency_code: p.currencyCode,
+    cogs_landed: p.cogsLanded, shipping_cost: p.shippingCost,
+    packaging_cost: p.packagingCost, min_margin_pct: p.minMarginPct,
+    source: "owner_entered"
+  });
+  return res.status(200).json({ cost: data, message: "Owner-entered unit costs saved. These values are now marked as non-simulated inputs." });
+});
+
 function amountFromMoneySet(value: any): { amount: number; currency: string } | null {
   const money = value?.shopMoney;
   const amount = Number(money?.amount);
@@ -387,6 +438,15 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     .limit(5000);
   if (error) return res.status(500).json({ error: "Could not read the existing Nexus revenue ledger." });
   const verified = (data ?? []).filter(row => row.is_verified === true);
+  const { data: costRows, error: costError } = await db.from("sku_unit_economics")
+    .select("variant_id,cogs_landed,shipping_cost,packaging_cost,currency_code")
+    .eq("owner_user_id", ownerId(req))
+    .eq("shop_domain", configuredShopDomain())
+    .eq("is_simulated", false);
+  if (costError) return res.status(500).json({ error: "Could not load owner-entered unit costs." });
+  const costMap = new Map((costRows ?? []).map(row => [row.variant_id, row]));
+  let ordersWithCompleteCosts = 0;
+  let ordersMissingCosts = 0;
   const totals = new Map<string, { orders: number; order_total: number; current_total: number; refunds: number; discounts: number }>();
   for (const row of verified) {
     const currency = String(row.currency_code || "USD").trim();
@@ -397,6 +457,10 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     current.current_total += Number(row.net_amount || 0);
     current.refunds += Number(metadata.refund_amount || 0);
     current.discounts += Number(metadata.discount_amount || 0);
+    const lines = Array.isArray(metadata.line_items) ? metadata.line_items : [];
+    const allCostsKnown = lines.length > 0 && lines.every((line: any) => line.variant_id && costMap.has(line.variant_id));
+    if (allCostsKnown) ordersWithCompleteCosts += 1;
+    else ordersMissingCosts += 1;
     totals.set(currency, current);
   }
   res.json({
@@ -404,9 +468,12 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     order_count: verified.length,
     currencies: Array.from(totals.entries()).map(([currency, values]) => ({ currency, ...values })),
     profit_status: "INCOMPLETE",
-    profit_reason: "Payment processing fees and verified per-variant landed costs have not yet been reconciled. Net profit is intentionally not calculated.",
+    profit_reason: "Payment processing fees are not reconciled. Entered unit costs are tracked separately, but net profit remains withheld until refunds, fees, taxes, and cost allocation are reconciled.",
     fees_verified: false,
-    cogs_verified: false,
+    cogs_verified: verified.length > 0 && ordersMissingCosts === 0,
+    orders_with_complete_costs: ordersWithCompleteCosts,
+    orders_missing_costs: ordersMissingCosts,
+    saved_unit_cost_records: costRows?.length ?? 0,
     records: verified
   });
 });
@@ -421,6 +488,7 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
           currentTotalPriceSet { shopMoney { amount currencyCode } }
           totalRefundedSet { shopMoney { amount currencyCode } }
           totalDiscountsSet { shopMoney { amount currencyCode } }
+          lineItems(first: 100) { edges { node { quantity variant { id sku } } } }
         } }
       }
     }`);
@@ -445,6 +513,11 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
         financial_status: order.displayFinancialStatus || "UNKNOWN",
         refund_amount: refunds?.amount ?? null,
         discount_amount: discounts?.amount ?? null,
+        line_items: (order.lineItems?.edges ?? []).map((line: any) => ({
+          variant_id: line?.node?.variant?.id || null,
+          sku: line?.node?.variant?.sku || null,
+          quantity: Number(line?.node?.quantity || 0)
+        })),
         fees_verified: false,
         cogs_verified: false,
         profit_calculation: "WITHHELD_PENDING_COST_AND_FEE_RECONCILIATION",
