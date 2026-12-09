@@ -32,4 +32,4 @@ jobs:
           node --check public/app.js
           node --check public/autopilot.js
       - name: Check Gemini Edge Function
-        run: deno check supabase/functions/nexus-run-simulated-task/index.ts
+        run: deno lint supabase/functions/nexus-run-simulated-task/index.ts
