@@ -425,14 +425,32 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     return res.json({ ok: true, status: "rejected" });
   }
 
-  const { error: executionClaimError } = await db.from("nexus_execution_claims").insert({
-    idempotency_key: task.idempotency_key,
-    task_id: task.id,
-    shop_domain: item.shop_domain,
-    mode: "LIVE",
-    claimed_by: owner,
-    claim_state: "CLAIMED"
-  });
+  const { data: priorClaim, error: priorClaimError } = await db.from("nexus_execution_claims")
+    .select("idempotency_key,claim_state")
+    .eq("idempotency_key", task.idempotency_key)
+    .maybeSingle();
+  let executionClaimError = priorClaimError;
+  if (!executionClaimError && priorClaim?.claim_state === "RELEASED") {
+    const { data: reclaimed, error } = await db.from("nexus_execution_claims")
+      .update({ claim_state: "CLAIMED", claimed_by: owner, claimed_at: new Date().toISOString(), resolved_at: null })
+      .eq("idempotency_key", task.idempotency_key)
+      .eq("claim_state", "RELEASED")
+      .select("idempotency_key")
+      .maybeSingle();
+    executionClaimError = error || (!reclaimed ? new Error("Execution claim was not available for retry.") : null);
+  } else if (!executionClaimError && !priorClaim) {
+    const { error } = await db.from("nexus_execution_claims").insert({
+      idempotency_key: task.idempotency_key,
+      task_id: task.id,
+      shop_domain: item.shop_domain,
+      mode: "LIVE",
+      claimed_by: owner,
+      claim_state: "CLAIMED"
+    });
+    executionClaimError = error;
+  } else if (!executionClaimError) {
+    executionClaimError = new Error("A prior live execution claim exists and is not retryable.");
+  }
   if (executionClaimError) {
     const message = "A live execution claim already exists or could not be recorded. No Shopify action was started.";
     await db.from("nexus_tasks").update({ status: "FAILED", last_error: message, updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
@@ -462,6 +480,23 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   } catch (error) {
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     const failedAt = new Date().toISOString();
+    if (error instanceof ShopifyAccessRestrictedError) {
+      await db.from("nexus_execution_claims")
+        .update({ claim_state: "RELEASED", resolved_at: failedAt })
+        .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
+      await db.from("nexus_approvals")
+        .update({ decision: "PENDING", decided_at: null, decided_by: null })
+        .eq("id", item.id).eq("decision", "APPROVED");
+      await db.from("nexus_tasks")
+        .update({ status: "AWAITING_APPROVAL", last_error: message, updated_at: failedAt })
+        .eq("id", task.id).eq("owner_user_id", owner).eq("status", "EXECUTING");
+      await audit(owner, "SHOPIFY_CHANGE_REQUEUED_ACCESS_RESTRICTED", {
+        approval_id: item.id, action_type: actionType, retryable: true, external_action_started: false
+      }, task.id);
+      return res.status(423).json({
+        error: message, code: "SHOPIFY_ACCESS_RESTRICTED", status: "pending", retryable: true
+      });
+    }
     await db.from("nexus_execution_claims")
       .update({ claim_state: "UNKNOWN", resolved_at: failedAt })
       .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
