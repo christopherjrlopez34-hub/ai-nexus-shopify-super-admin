@@ -235,6 +235,9 @@ async function createApproval(owner: string, actionType: string, title: string, 
     deduplicated: false
   });
 }
+app.post("/api/approvals/webhooks", verifyOwner, async (req: OwnerRequest, res) => {
+  return createApproval(ownerId(req), "WEBHOOKS_REGISTER", "Register Shopify order, refund, transaction, product and uninstall webhooks", {}, res);
+});
 app.post("/api/approvals/inventory", verifyOwner, async (req: OwnerRequest, res) => {
   const parsed = inventorySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid inventory update." });
