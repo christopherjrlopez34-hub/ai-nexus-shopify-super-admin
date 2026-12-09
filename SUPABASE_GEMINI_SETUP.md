@@ -21,9 +21,9 @@ The default model is selected because Google's model documentation describes it 
 
 ```bash
 read -s -p "Paste Gemini API key: " GEMINI_API_KEY
-printf '\\n'
+printf '\n'
 umask 077
-printf 'GEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-3.5-flash-lite\\n' "$GEMINI_API_KEY" > /tmp/colorpop-gemini-secrets.env
+printf 'GEMINI_API_KEY=%s\nGEMINI_MODEL=gemini-3.5-flash-lite\n' "$GEMINI_API_KEY" > /tmp/colorpop-gemini-secrets.env
 npx supabase secrets set --env-file /tmp/colorpop-gemini-secrets.env --project-ref lydpyjdvvxdortbbfgky
 rm -f /tmp/colorpop-gemini-secrets.env
 unset GEMINI_API_KEY
@@ -51,7 +51,7 @@ The project security advisor currently reports leaked-password protection is dis
 3. Enable leaked-password protection (Have I Been Pwned check).
 4. Save, then rerun the Supabase security advisor.
 
-The database's RLS is enabled on all inspected public tables. Owner-scoped policies exist for task, catalog proposal, inventory, audit, ledger, and unit-economics records. Six tables have RLS enabled with no policies, which means client roles are denied by default; service-role backend functions remain the intended access path. The GraphQL exposure warnings identify authenticated-role schema visibility, not proof of cross-owner row access. Do not broadly revoke authenticated SELECT privileges until the frontend and Edge Function access paths have been migrated and retested.
+The database's RLS is enabled on all inspected public tables. Owner-scoped policies exist for task, catalog proposal, inventory, audit, ledger, and unit-economics records. Six tables have RLS enabled with no policies, which means client roles are denied by default; service-role backend functions remain the intended access path. A migration now revokes authenticated SELECT on the internal-only audit log, execution ledger, and inventory-job tables; the current queue UI continues to use owner-scoped task access and authenticated agent-registry reads. Remaining GraphQL exposure warnings identify authenticated-role schema visibility, not proof of cross-owner row access. Do not revoke the remaining owner-scoped SELECT grants without first moving any dependent reads behind owner-checked backend endpoints.
 
 ## GitHub verification
 
