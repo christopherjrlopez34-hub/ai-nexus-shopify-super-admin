@@ -572,6 +572,11 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     .limit(5000);
   if (error) return res.status(500).json({ error: "Could not read the existing Nexus revenue ledger." });
   const verified = (data ?? []).filter(row => row.is_verified === true);
+  const paidOrders = verified.filter(row => {
+    const financialStatus = String((row.metadata as Record<string, any> | null)?.financial_status || "").toUpperCase();
+    return ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(financialStatus);
+  });
+  const excludedNonPaidOrders = verified.length - paidOrders.length;
   const { data: costRows, error: costError } = await db.from("sku_unit_economics")
     .select("variant_id,cogs_landed,shipping_cost,packaging_cost,currency_code")
     .eq("owner_user_id", ownerId(req))
@@ -588,7 +593,7 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     merchandise_sales: number; gross_profit: number; gross_profit_complete: boolean;
     contribution: number; contribution_complete: boolean;
   }>();
-  const enrichedRecords = verified.map(row => {
+  const enrichedRecords = paidOrders.map(row => {
     const currency = String(row.currency_code || "USD").trim();
     const current = totals.get(currency) || {
       orders: 0, order_total: 0, current_total: 0, refunds: 0, discounts: 0,
@@ -657,15 +662,17 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     contribution_after_variable_costs: values.contribution_complete ? values.contribution : null
   }));
   res.json({
-    source: "verified Shopify order records",
-    order_count: verified.length,
+    source: "paid Shopify order records with verified Shopify source data",
+    order_count: paidOrders.length,
+    verified_order_count: verified.length,
+    excluded_non_paid_orders: excludedNonPaidOrders,
     currencies: currencySummaries,
-    gross_profit_status: ordersMissingCosts === 0 && verified.length > 0 ? "COSTS_COMPLETE" : "INCOMPLETE",
-    contribution_status: ordersMissingCosts === 0 && ordersMissingFees === 0 && verified.length > 0 ? "COSTS_AND_FEES_COMPLETE" : "INCOMPLETE",
+    gross_profit_status: ordersMissingCosts === 0 && paidOrders.length > 0 ? "COSTS_COMPLETE" : "INCOMPLETE",
+    contribution_status: ordersMissingCosts === 0 && ordersMissingFees === 0 && paidOrders.length > 0 ? "COSTS_AND_FEES_COMPLETE" : "INCOMPLETE",
     net_profit_status: "NOT_CALCULATED",
     profit_reason: "Net profit is not calculated because overhead, marketing spend, subscriptions, taxes payable, and other operating expenses are not fully reconciled. Orders with refunds, returned/removed units, incomplete line-item pages, or non-Shopify-Payments fee data are excluded from contribution calculations until reconciled.",
-    fees_verified: verified.length > 0 && ordersMissingFees === 0,
-    cogs_verified: verified.length > 0 && ordersMissingCosts === 0,
+    fees_verified: paidOrders.length > 0 && ordersMissingFees === 0,
+    cogs_verified: paidOrders.length > 0 && ordersMissingCosts === 0,
     orders_with_complete_costs: ordersWithCompleteCosts,
     orders_missing_costs: ordersMissingCosts,
     orders_with_verified_fees: ordersWithVerifiedFees,
