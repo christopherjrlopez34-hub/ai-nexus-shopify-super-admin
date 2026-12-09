@@ -8,8 +8,13 @@
   const status = $('revenueStatus');
   const syncButton = $('revenueSync');
   const cursorStorageKey = 'nexusRevenueSyncCursor';
-  function readCursor() { try { return window.localStorage.getItem(cursorStorageKey); } catch { return null; } }
-  function saveCursor(value) { try { if (value) window.localStorage.setItem(cursorStorageKey, value); else window.localStorage.removeItem(cursorStorageKey); } catch { /* Cursor can be continued manually during this page session. */ } }
+  let memoryCursor = null;
+  function readCursor() { try { return window.localStorage.getItem(cursorStorageKey) || memoryCursor; } catch { return memoryCursor; } }
+  function saveCursor(value) {
+    memoryCursor = value || null;
+    try { if (memoryCursor) window.localStorage.setItem(cursorStorageKey, memoryCursor); else window.localStorage.removeItem(cursorStorageKey); }
+    catch { /* Keep the cursor in memory for this page session when storage is unavailable. */ }
+  }
   function updateSyncLabel() { if (syncButton) syncButton.textContent = readCursor() ? 'Sync older orders' : 'Sync Shopify orders'; }
   function say(message, error) { if (!status) return; status.textContent = message; status.className = error ? 'error' : 'muted'; }
   async function api(url, options) {
