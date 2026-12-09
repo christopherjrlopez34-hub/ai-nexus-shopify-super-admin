@@ -567,9 +567,9 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
       const current = amountFromMoneySet(order?.currentTotalPriceSet);
       const refunds = amountFromMoneySet(order?.totalRefundedSet);
       const discounts = amountFromMoneySet(order?.totalDiscountsSet);
-      const successfulTransactions = (order?.transactions ?? []).filter((transaction: any) => transaction?.status === "SUCCESS");
+      const successfulTransactions = (order?.transactions ?? []).filter((transaction: any) => transaction?.status === "SUCCESS" && ["SALE", "CAPTURE"].includes(transaction?.kind));
       const feesVerified = successfulTransactions.length > 0 && successfulTransactions.every((transaction: any) =>
-        transaction?.gateway === "shopify_payments" && Array.isArray(transaction?.fees)
+        transaction?.gateway === "shopify_payments" && Array.isArray(transaction?.fees) && transaction.fees.length > 0
       );
       const feeEntries = successfulTransactions.flatMap((transaction: any) => transaction.fees ?? []);
       const feeAmounts = feeEntries.map((fee: any) => ({
