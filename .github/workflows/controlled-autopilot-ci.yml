@@ -1,0 +1,55 @@
+name: Controlled Autopilot CI
+# Final run verifies Gemini prompt wiring and retry behavior with the revenue/approval fixes.
+
+on:
+  push:
+    branches: ["repair/nexus-schema-and-revenue-foundation", "cloudflare/worker-backend-repair"]
+  pull_request:
+    branches: ["main", "repair/nexus-schema-and-revenue-foundation"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve dependencies for CI
+        run: |
+          npm install --package-lock-only --ignore-scripts
+          npm ci --ignore-scripts
+      - name: Report dependency audit findings
+        run: |
+          npm audit --json > /tmp/npm-audit.json || true
+          node -e "const a=require('/tmp/npm-audit.json'); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, packages:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==='string'?x:x.title)}))}, null, 2))"
+      - name: Type-check server
+        run: npm run typecheck
+      - name: Validate Cloudflare Worker bundle and static assets
+        run: npm run worker:check
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check public/app.js
+          node --check public/autopilot.js
+          node --check public/revenue.js
+      - name: Lint Gemini Edge Function
+        run: deno lint supabase/functions/nexus-run-simulated-task/index.ts
+      - name: Type-check Gemini Edge Function
+        run: deno check supabase/functions/nexus-run-simulated-task/index.ts
+      - name: Lint Shopify webhook Edge Function
+        run: deno lint supabase/functions/shopify-webhook/index.ts
+      - name: Type-check Shopify webhook Edge Function
+        run: deno check supabase/functions/shopify-webhook/index.ts
+      - name: Lint safe queue Edge Function
+        run: deno lint supabase/functions/nexus-safe-queue/index.ts
+      - name: Type-check safe queue Edge Function
+        run: deno check supabase/functions/nexus-safe-queue/index.ts

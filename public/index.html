@@ -6,7 +6,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500;600&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script><script defer src="/autopilot.js"></script>
 </head>
 <body>
   <div class="shell">
@@ -18,12 +18,15 @@
         <a class="nav-link" href="#inventory" data-section="inventory"><span>▤</span> Inventory</a>
         <a class="nav-link" href="#catalog" data-section="catalog"><span>◇</span> Catalog edits</a>
         <a class="nav-link" href="#approvals" data-section="approvals"><span>✓</span> Approval queue <b id="pendingCount" class="nav-count">0</b></a>
+        <a class="nav-link" href="#agents" data-section="agents"><span>◎</span> AI Fleet</a>
+        <a class="nav-link" href="#tasks" data-section="tasks"><span>☷</span> Task Queue</a>
+        <a class="nav-link" href="#revenue" data-section="revenue"><span>＄</span> Revenue</a>
       </nav>
       <div class="sidebar-foot"><span class="secure-icon">●</span><span>Owner-gated changes<small>No autonomous writes</small></span></div>
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><div class="eyebrow">OPERATIONS / SHOPIFY</div><h1>Command Center</h1></div><div class="top-actions"><span class="connection"><i></i> Shopify API</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
+      <header class="topbar"><div><div class="eyebrow">OPERATIONS / SHOPIFY</div><h1>Command Center</h1></div><div class="top-actions"><span class="connection"><i></i> Live store data</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
       <div id="status" class="status" role="status" aria-live="polite"></div>
 
       <section id="login" class="panel login-panel"><div class="eyebrow">OWNER ACCESS</div><h2>Sign in to your store workspace</h2><p>Authenticate with the configured Supabase owner account. Shopify credentials stay server-side.</p><form id="loginForm" class="login-form"><label>Email<input id="email" type="email" required autocomplete="username"></label><label>Password<input id="password" type="password" required autocomplete="current-password"></label><button class="button primary">Sign in</button></form><p id="loginError" class="error"></p></section>
@@ -40,6 +43,32 @@
           <div class="notice"><b>Writes require your approval.</b> Prepare a change, inspect its exact values in the queue, then approve to send it to Shopify. Inventory updates verify the previously observed quantity.</div>
         </section>
 
+        <section id="revenue" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">VERIFIED FINANCIAL DATA</div><h2>Revenue & reconciliation</h2><p>Shopify order totals are synced into the existing Nexus revenue ledger. Webhook setup is queued for your approval before Shopify is changed. No sample revenue.</p></div><div class="top-actions"><button id="registerWebhooks" class="button secondary">Queue webhook registration</button><button id="revenueRefresh" class="button secondary">Refresh ledger</button><button id="revenueSync" class="button primary">Sync Shopify orders</button></div></div>
+          <div class="metrics">
+            <article class="metric"><span>PAID ORDERS</span><strong id="revenueOrders">—</strong><small>Reconciled Shopify records</small></article>
+            <article class="metric"><span>PAID ORDER TOTAL</span><strong id="revenueGross">—</strong><small>Shopify total at order creation</small></article>
+            <article class="metric"><span>CURRENT PAID TOTAL</span><strong id="revenueCurrent">—</strong><small>Shopify current total after adjustments</small></article>
+            <article class="metric"><span>CONTRIBUTION</span><strong id="revenueProfit">INCOMPLETE</strong><small>After COGS, shipping, packaging and verified fees</small></article>
+          </div>
+          <div class="notice"><b>Profit safeguard.</b> Payment fees and verified landed costs are not yet reconciled. The system will not label revenue as profit or treat missing costs as zero.<p id="revenueWarning" class="muted">Profit data has not been checked.</p></div>
+          <div class="panel edit-panel">
+            <div class="panel-title"><div><span class="eyebrow">OWNER-VERIFIED INPUTS</span><h3>Product unit economics</h3></div><span class="owner-tag">MANUAL COST ENTRY</span></div>
+            <form id="unitCostForm" class="form-grid">
+              <label class="wide">Shopify variant<select id="unitCostVariant" required><option value="">Load and choose a variant</option></select></label>
+              <label>SKU<input id="unitCostSku" maxlength="255" placeholder="Auto-filled from Shopify"></label>
+              <label>Landed product cost<input id="unitCostCogs" type="number" min="0" step="0.01" required></label>
+              <label>Shipping cost per unit<input id="unitCostShipping" type="number" min="0" step="0.01" value="0" required></label>
+              <label>Packaging cost per unit<input id="unitCostPackaging" type="number" min="0" step="0.01" value="0" required></label>
+              <label>Minimum margin target (%)<input id="unitCostMargin" type="number" min="0" max="100" step="0.1" value="30" required></label>
+              <label>Currency code<input id="unitCostCurrency" type="text" maxlength="3" value="USD" required></label>
+              <div class="form-end wide"><span class="muted">Only enter real supplier and fulfillment costs. Saved values are marked as owner-entered, not simulated.</span><button class="button primary" type="submit">Save unit costs</button></div>
+            </form>
+          </div>
+          <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>VARIANT</th><th>SKU</th><th>LANDED COST</th><th>SHIPPING</th><th>PACKAGING</th><th>MIN MARGIN</th></tr></thead><tbody id="unitCostRows"><tr><td colspan="6" class="empty">No owner-entered unit costs saved.</td></tr></tbody></table></div></div>
+          <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>ORDER</th><th>DATE</th><th>ORDER TOTAL</th><th>CURRENT TOTAL</th><th>REFUNDS</th><th>FEES</th><th>COGS</th><th>CONTRIBUTION</th></tr></thead><tbody id="revenueRows"><tr><td colspan="8" class="empty">Sign in to load verified revenue records.</td></tr></tbody></table></div></div>
+          <p id="revenueStatus" class="muted" role="status" aria-live="polite"></p>
+        </section>
         <section id="inventory" class="section-block">
           <div class="section-heading"><div><div class="eyebrow">STOCK CONTROL</div><h2>Inventory exceptions</h2><p>Review tracked variants and propose an available-quantity change by location.</p></div></div>
           <div class="panel table-panel"><div class="table-toolbar"><label class="search-wrap"><span>⌕</span><input id="inventorySearch" type="search" placeholder="Search product, variant, or SKU"></label><label class="select-wrap">Location<select id="locationFilter"><option value="">All locations</option></select></label></div><div class="table-scroll"><table><thead><tr><th>PRODUCT / VARIANT</th><th>SKU</th><th>LOCATION</th><th>AVAILABLE</th><th>STATUS</th><th></th></tr></thead><tbody id="inventoryRows"><tr><td colspan="6" class="empty">Load store data to view inventory.</td></tr></tbody></table></div></div>
@@ -58,9 +87,40 @@
           <div class="section-heading"><div><div class="eyebrow">HUMAN-IN-THE-LOOP</div><h2>Approval queue</h2><p>Pending requests do not change Shopify. Approving executes the displayed payload.</p></div><button id="refreshApprovals" class="button secondary">Refresh queue</button></div>
           <div id="approvalList" class="approval-list"><div class="panel empty">No requests loaded.</div></div>
         </section>
-        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval.</footer>
+        <section id="agents" class="section-block">
+          <div class="section-heading">
+            <div><div class="eyebrow">DIVISION 001</div><h2>Registered agent fleet</h2><p>These are the existing database agent records. Registered does not mean currently executing.</p></div>
+            <button id="autopilotRefresh" class="button secondary" type="button">Refresh fleet</button>
+          </div>
+          <div class="metrics">
+            <article class="metric"><span>ACTIVE AGENT RECORDS</span><strong id="agentCount">—</strong><small>Loaded from Supabase</small></article>
+            <article class="metric"><span>PERSISTED TASKS</span><strong id="taskCount">—</strong><small>Loaded from the task queue</small></article>
+            <article class="metric"><span>SAFE-MODE TASKS</span><strong id="simulatedCount">—</strong><small>No live Shopify changes</small></article>
+            <article class="metric"><span>AI PROVIDER</span><strong id="aiProviderStatus">CHECKING</strong><small id="aiProviderDetail">Verifying Supabase Gemini secret</small></article>
+          </div>
+          <div id="aiProviderNotice" class="notice"><b>Draft-only AI:</b> Gemini runs only after its server-side API key is configured. AI drafts never publish products or change Shopify data.</div>
+          <div id="agentGrid" class="agent-grid"><p class="empty">Sign in to load the registered agent records.</p></div>
+        </section>
+
+        <section id="tasks" class="section-block">
+          <div class="section-heading"><div><div class="eyebrow">PERSISTENT WORKFLOW</div><h2>Task Queue</h2><p>Create and save a task against an existing agent. New tasks remain in safe mode.</p></div></div>
+          <article class="panel edit-panel">
+            <div class="panel-title"><div><span class="eyebrow">NEW TASK</span><h3>Assign work to an agent</h3></div><span class="owner-tag">SAFE MODE ONLY</span></div>
+            <form id="taskCreateForm" class="form-grid">
+              <label class="wide">Agent<select id="taskAgent" required><option value="">Loading registered agents…</option></select></label>
+              <label>Task title<input id="taskAction" maxlength="120" required placeholder="Example: Audit product descriptions"></label>
+              <label>Priority<select id="taskPriority"><option>Normal</option><option>High</option><option>Critical</option><option>Low</option></select></label>
+              <label>Deadline<input id="taskDeadline" type="date"></label>
+              <label class="wide">Task details<textarea id="taskDescription" rows="3" required maxlength="1200" placeholder="Describe the work and expected deliverable."></textarea></label>
+              <div class="form-end wide"><span class="muted">Boss AI is recorded as supervisor metadata; automated AI orchestration is not yet active.</span><button class="button primary" type="submit">Save task to queue</button></div>
+            </form>
+          </article>
+          <div id="taskQueue" class="approval-list"><p class="empty">Sign in to load persisted tasks.</p></div>
+        </section>
+        <footer>Catalog listing is limited to the first 100 products and 100 variants per product. Inventory and catalog changes are sent to Shopify only after owner approval. Agent tasks generate Gemini drafts only after API access is verified. AI output is not verified business fact.</footer>
       </div>
     </main>
   </div>
+  <script defer src="/revenue.js"></script>
 </body>
 </html>
