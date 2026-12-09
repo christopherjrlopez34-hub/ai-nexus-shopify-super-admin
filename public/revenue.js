@@ -34,13 +34,98 @@
     if (!host.children.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'empty'; td.textContent = 'No verified Shopify order records have been reconciled yet.'; tr.append(td); host.append(tr); }
     say('Showing ' + (data.order_count || 0) + ' verified Shopify order records. Profit remains withheld.');
   }
-  async function load() { render(await api('/api/revenue')); }
+  function renderCosts(costs) {
+    const host = $('unitCostRows');
+    if (!host) return;
+    host.replaceChildren();
+    (costs || []).forEach(cost => {
+      const tr = document.createElement('tr');
+      const values = [
+        cost.variant_id,
+        cost.sku || '—',
+        money(cost.cogs_landed, cost.currency_code),
+        money(cost.shipping_cost, cost.currency_code),
+        money(cost.packaging_cost, cost.currency_code),
+        Number(cost.min_margin_pct || 0).toFixed(1) + '%'
+      ];
+      values.forEach(value => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
+      host.append(tr);
+    });
+    if (!host.children.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 6; td.className = 'empty'; td.textContent = 'No owner-entered unit costs saved.';
+      tr.append(td); host.append(tr);
+    }
+  }
+  async function loadVariants() {
+    const selector = $('unitCostVariant');
+    if (!selector) return;
+    const data = await api('/api/shop-data');
+    selector.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = ''; placeholder.textContent = 'Choose a Shopify variant';
+    selector.append(placeholder);
+    (data.products?.edges || []).forEach(({ node: product }) => {
+      (product.variants?.edges || []).forEach(({ node: variant }) => {
+        const option = document.createElement('option');
+        option.value = variant.id;
+        option.textContent = product.title + ' — ' + variant.title + (variant.sku ? ' · ' + variant.sku : '');
+        option.dataset.sku = variant.sku || '';
+        selector.append(option);
+      });
+    });
+  }
+  async function load() {
+    const results = await Promise.all([api('/api/revenue'), api('/api/unit-economics')]);
+    render(results[0]);
+    renderCosts(results[1].costs || []);
+  }
   if (syncButton) syncButton.addEventListener('click', async () => {
     syncButton.disabled = true;
     try { say('Reading Shopify order records and reconciling the Nexus ledger…'); const result = await api('/api/revenue/sync', { method: 'POST', body: '{}' }); await load(); say('Sync complete: ' + result.inserted + ' inserted, ' + result.updated + ' updated, ' + result.skipped + ' skipped. Profit is still unverified.'); }
     catch (error) { say(error.message, true); } finally { syncButton.disabled = false; }
   });
+  const variantSelect = $('unitCostVariant');
+  if (variantSelect) variantSelect.addEventListener('change', () => {
+    const selected = variantSelect.options[variantSelect.selectedIndex];
+    $('unitCostSku').value = selected?.dataset?.sku || '';
+  });
+  const costForm = $('unitCostForm');
+  if (costForm) costForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = costForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const variantId = $('unitCostVariant').value;
+      if (!variantId) throw new Error('Choose a Shopify variant.');
+      const currencyCode = $('unitCostCurrency').value.trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(currencyCode)) throw new Error('Enter a valid three-letter currency code.');
+      const payload = {
+        variantId,
+        sku: $('unitCostSku').value.trim(),
+        cogsLanded: Number($('unitCostCogs').value),
+        shippingCost: Number($('unitCostShipping').value),
+        packagingCost: Number($('unitCostPackaging').value),
+        minMarginPct: Number($('unitCostMargin').value),
+        currencyCode
+      };
+      const saved = await api('/api/unit-economics', { method: 'POST', body: JSON.stringify(payload) });
+      await load();
+      say(saved.message || 'Unit costs saved.');
+    } catch (error) { say(error.message, true); }
+    finally { button.disabled = false; }
+  });
   const refresh = $('revenueRefresh'); if (refresh) refresh.addEventListener('click', () => load().catch(error => say(error.message, true)));
-  supabase.auth.onAuthStateChange((_event, session) => { if (session && session.access_token) void load().catch(error => say(error.message, true)); });
-  const sessionResult = await supabase.auth.getSession(); if (sessionResult.data.session) await load().catch(error => say(error.message, true));
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (session && session.access_token) {
+      void load().catch(error => say(error.message, true));
+      void loadVariants().catch(error => say(error.message, true));
+    }
+  });
+  const sessionResult = await supabase.auth.getSession();
+  if (sessionResult.data.session) {
+    await load().catch(error => say(error.message, true));
+    await loadVariants().catch(error => say('Could not load Shopify variants for cost entry: ' + error.message, true));
+  }
 })();
