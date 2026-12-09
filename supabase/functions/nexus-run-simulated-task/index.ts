@@ -169,17 +169,18 @@ Deno.serve(async (req: Request) => {
     return reply(409, { error: "This task has already been started or processed. Duplicate execution was prevented.", status: task.status });
   }
 
+  const payload = task.payload && typeof task.payload === "object" ? task.payload : {};
+  const agentKey = safeText(task.agent_key || payload.agent_key, 120);
   let agent = null;
-  if (task.agent_key) {
+  if (agentKey) {
     const { data } = await admin.from("nexus_division_agents")
       .select("agent_name,role_title,mission")
-      .eq("agent_key", task.agent_key).maybeSingle();
+      .eq("agent_key", agentKey).maybeSingle();
     agent = data;
   }
 
-  const payload = task.payload && typeof task.payload === "object" ? task.payload : {};
   const description = redactPersonalData(safeText(payload.description));
-  const agentName = safeText(agent?.agent_name || task.agent_key || "ColorPopMart Agent", 120);
+  const agentName = safeText(agent?.agent_name || payload.assigned_agent_name || agentKey || "ColorPopMart Agent", 120);
   const roleTitle = safeText(agent?.role_title || task.department, 160);
   const mission = redactPersonalData(safeText(agent?.mission || "Prepare safe operational drafts.", 1000));
 
@@ -246,7 +247,7 @@ Deno.serve(async (req: Request) => {
       event_type: qualityPassed ? "GEMINI_AI_DRAFT_GENERATED" : "GEMINI_AI_DRAFT_NEEDS_REVIEW",
       mode: "SIMULATED",
       details: {
-        department: task.department, agent_key: task.agent_key,
+        department: task.department, agent_key: agentKey,
         provider: "google_gemini", model: generated.model_version,
         quality_gate_passed: qualityPassed, external_actions_performed: false
       }
