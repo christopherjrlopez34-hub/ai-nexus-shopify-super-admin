@@ -30,7 +30,9 @@ This audit inspected the repository source, Supabase public-table metadata and r
 - Revenue ledger currently contains 0 rows.
 - Shopify webhook event table currently contains 0 rows.
 - Approval table currently contains 0 rows.
-- The task runner has been switched to Google Gemini (`gemini-3.5-flash-lite`) for draft-only execution. The function is deployed as version 11 and requires the `GEMINI_API_KEY` Supabase secret before it can make a provider call.
+- The task runner has been switched to Google Gemini (`gemini-3.5-flash-lite`) for draft-only execution. The function is deployed as version 13 and requires the `GEMINI_API_KEY` Supabase secret before it can make a provider call.
+- The queue function is deployed as version 10 and reports provider readiness based on the server-side secret's presence.
+- The Zod dependency was upgraded to 4.6.7 after CI audit identified a high-severity issue in older releases; the latest npm audit reports zero vulnerabilities.
 - A previous task records an OpenAI HTTP 429 error stating that no API credits remained. Provider readiness must be rechecked before claiming model execution.
 - No pg_cron extension or persistent scheduled worker was found in the inspected database. The deployed Edge Functions are request-driven; their presence alone does not establish background scheduling.
 - The webhook receiver is deployed and validates Shopify HMAC, but zero stored events means webhook delivery/registration has not been verified.
@@ -57,6 +59,8 @@ This audit inspected the repository source, Supabase public-table metadata and r
 - Added `SUPABASE_GEMINI_SETUP.md` with secure secret-configuration instructions and Auth hardening steps.
 - Updated the task UI to label Gemini-generated drafts accurately.
 - Revoked authenticated SELECT on internal audit, execution-ledger, and inventory-job tables; RLS remains enabled and service-role backend access remains available.
+- GitHub Actions run 33 passed server type-check, browser JavaScript syntax, and Deno lint/type-check for both Edge Functions.
+- Draft pull request #3 is open against `main`; it has not been merged.
 
 ## Required before genuine AI autonomy
 
