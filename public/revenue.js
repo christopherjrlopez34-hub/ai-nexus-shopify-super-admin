@@ -7,6 +7,10 @@
   const supabase = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
   const status = $('revenueStatus');
   const syncButton = $('revenueSync');
+  const cursorStorageKey = 'nexusRevenueSyncCursor';
+  function readCursor() { try { return window.localStorage.getItem(cursorStorageKey); } catch { return null; } }
+  function saveCursor(value) { try { if (value) window.localStorage.setItem(cursorStorageKey, value); else window.localStorage.removeItem(cursorStorageKey); } catch { /* Cursor can be continued manually during this page session. */ } }
+  function updateSyncLabel() { if (syncButton) syncButton.textContent = readCursor() ? 'Sync older orders' : 'Sync Shopify orders'; }
   function say(message, error) { if (!status) return; status.textContent = message; status.className = error ? 'error' : 'muted'; }
   async function api(url, options) {
     const sessionResult = await supabase.auth.getSession();
@@ -28,7 +32,8 @@
     $('revenueWarning').textContent = (data.profit_reason || 'Net profit is not calculated.') +
       ' COGS complete: ' + (data.orders_with_complete_costs || 0) + '/' + (data.order_count || 0) +
       ' orders; payment fees verified: ' + (data.orders_with_verified_fees || 0) + '/' + (data.order_count || 0) +
-      '. Net profit remains uncalculated until operating expenses are reconciled.';
+      '. Net profit remains uncalculated until operating expenses are reconciled.' +
+      (readCursor() ? ' Historical order sync is partial. Continue with “Sync older orders” to load the next page.' : '');
     const totals = data.currencies || [];
     $('revenueGross').textContent = totals.length === 1 ? money(totals[0].order_total, totals[0].currency) : (totals.length ? 'Multiple currencies' : '—');
     $('revenueCurrent').textContent = totals.length === 1 ? money(totals[0].current_total, totals[0].currency) : (totals.length ? 'Multiple currencies' : '—');
@@ -99,8 +104,17 @@
   }
   if (syncButton) syncButton.addEventListener('click', async () => {
     syncButton.disabled = true;
-    try { say('Reading Shopify order records and reconciling the Nexus ledger…'); const result = await api('/api/revenue/sync', { method: 'POST', body: '{}' }); await load(); say('Sync complete: ' + result.inserted + ' inserted, ' + result.updated + ' updated, ' + result.skipped + ' skipped. Profit is still unverified.'); }
-    catch (error) { say(error.message, true); } finally { syncButton.disabled = false; }
+    try {
+      const after = readCursor();
+      say(after ? 'Reading the next 100 older Shopify orders…' : 'Reading the newest Shopify orders…');
+      const result = await api('/api/revenue/sync', { method: 'POST', body: JSON.stringify({ after }) });
+      saveCursor(result.has_more_orders ? result.next_cursor : null);
+      await load();
+      updateSyncLabel();
+      const coverage = result.has_more_orders ? ' More historical orders remain; click again to continue.' : ' The available order history has been paged through.';
+      say('Page complete: ' + result.inserted + ' inserted, ' + result.updated + ' updated, ' + result.skipped + ' skipped.' + coverage + ' Profit is still unverified.');
+    } catch (error) { say(error.message, true); }
+    finally { syncButton.disabled = false; }
   });
   const variantSelect = $('unitCostVariant');
   if (variantSelect) variantSelect.addEventListener('change', () => {
@@ -133,6 +147,7 @@
     finally { button.disabled = false; }
   });
   const refresh = $('revenueRefresh'); if (refresh) refresh.addEventListener('click', () => load().catch(error => say(error.message, true)));
+  updateSyncLabel();
   supabase.auth.onAuthStateChange((_event, session) => {
     if (session && session.access_token) {
       void load().catch(error => say(error.message, true));
