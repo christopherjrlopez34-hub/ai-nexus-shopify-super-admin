@@ -3,9 +3,9 @@ name: Controlled Autopilot CI
 
 on:
   push:
-    branches: ["repair/nexus-schema-and-revenue-foundation"]
+    branches: ["repair/nexus-schema-and-revenue-foundation", "cloudflare/worker-backend-repair"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "repair/nexus-schema-and-revenue-foundation"]
 
 permissions:
   contents: read
@@ -34,6 +34,8 @@ jobs:
           node -e "const a=require('/tmp/npm-audit.json'); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, packages:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==='string'?x:x.title)}))}, null, 2))"
       - name: Type-check server
         run: npm run typecheck
+      - name: Validate Cloudflare Worker bundle and static assets
+        run: npm run worker:check
       - name: Check browser JavaScript syntax
         run: |
           node --check public/app.js
