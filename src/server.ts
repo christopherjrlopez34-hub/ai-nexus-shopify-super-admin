@@ -74,8 +74,8 @@ async function shopify(query: string, variables: Record<string, unknown> = {}) {
   catch { throw new Error(`Shopify returned a non-JSON response (HTTP ${response.status}).`); }
   const messages = (body.errors || []).map(e => e.message);
   const diagnostic = [raw, ...messages].join(" ").toLowerCase();
-  if ((response.status === 403 || response.status === 423) &&
-      (diagnostic.includes("shop is under review") || diagnostic.includes("under review") || diagnostic.includes("access denied"))) {
+  if (diagnostic.includes("shop is under review") ||
+      ((response.status === 403 || response.status === 423) && diagnostic.includes("access denied"))) {
     throw new ShopifyAccessRestrictedError("Shopify has restricted Admin API access while this store is under review. The app will not retry or bypass this restriction. Store data will become available after Shopify restores access.");
   }
   if (!response.ok) throw new Error(`Shopify API returned HTTP ${response.status}: ${messages.join("; ") || "request rejected"}`);
@@ -128,7 +128,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
   const idempotencyKey = createHash("sha256").update(`${actionType}:${stableStringify(payload)}`).digest("hex");
   const columns = "id,title,action_type,payload,status,created_at";
   const { data: existing, error: lookupError } = await db.from("approval_requests")
-    .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).eq("status", "pending").maybeSingle();
+    .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).in("status", ["pending", "executing"]).maybeSingle();
   if (lookupError) return res.status(500).json({ error: "Could not check for an existing approval. Verify the latest database migration." });
   if (existing) return res.status(200).json({ approval: existing, deduplicated: true });
 
@@ -137,7 +137,7 @@ async function createApproval(owner: string, actionType: string, title: string, 
     .select(columns).single();
   if (error) {
     const { data: raced } = await db.from("approval_requests")
-      .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).eq("status", "pending").maybeSingle();
+      .select(columns).eq("owner_id", owner).eq("idempotency_key", idempotencyKey).in("status", ["pending", "executing"]).maybeSingle();
     if (raced) return res.status(200).json({ approval: raced, deduplicated: true });
     return res.status(500).json({ error: "Could not queue approval. Apply the latest migration and check server configuration." });
   }
