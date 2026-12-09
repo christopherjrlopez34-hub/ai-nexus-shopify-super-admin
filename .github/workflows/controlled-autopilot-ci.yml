@@ -1,5 +1,5 @@
 name: Controlled Autopilot CI
-# CI also checks paid-order-only aggregation and storage-resilient revenue cursors.
+# Final run verifies Gemini prompt wiring and retry behavior with the revenue/approval fixes.
 
 on:
   push:
