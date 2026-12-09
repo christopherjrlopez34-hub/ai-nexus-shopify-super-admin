@@ -15,6 +15,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -27,3 +31,5 @@ jobs:
         run: |
           node --check public/app.js
           node --check public/autopilot.js
+      - name: Check Gemini Edge Function
+        run: deno check supabase/functions/nexus-run-simulated-task/index.ts
