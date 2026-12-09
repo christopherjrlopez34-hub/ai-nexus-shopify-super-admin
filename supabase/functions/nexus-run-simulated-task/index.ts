@@ -187,6 +187,12 @@ Deno.serve(async (req: Request) => {
   });
   if (!/^[a-z0-9.-]+$/i.test(model)) return reply(503, { error: "GEMINI_MODEL has an invalid format." });
   if (req.method === "GET") {
+    const supabaseConfigured = Boolean(
+      Deno.env.get("SUPABASE_URL") &&
+      Deno.env.get("SUPABASE_ANON_KEY") &&
+      (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SUPABASE_SECRET_KEYS"))
+    );
+    if (!supabaseConfigured) return reply(503, { ok: false, error: "Supabase server configuration is incomplete." });
     return reply(200, {
       ok: true,
       configured: true,
@@ -194,7 +200,7 @@ Deno.serve(async (req: Request) => {
       model,
       model_access_verified: false,
       mode: "draft_only",
-      message: "Endpoint and secret configuration are available. Model access is verified when an authenticated task runs."
+      message: "Supabase and provider secret configuration are available. Model access is verified when an authenticated task runs."
     });
   }
 
