@@ -42,6 +42,10 @@ jobs:
         run: deno lint supabase/functions/nexus-run-simulated-task/index.ts
       - name: Type-check Gemini Edge Function
         run: deno check supabase/functions/nexus-run-simulated-task/index.ts
+      - name: Lint Shopify webhook Edge Function
+        run: deno lint supabase/functions/shopify-webhook/index.ts
+      - name: Type-check Shopify webhook Edge Function
+        run: deno check supabase/functions/shopify-webhook/index.ts
       - name: Lint safe queue Edge Function
         run: deno lint supabase/functions/nexus-safe-queue/index.ts
       - name: Type-check safe queue Edge Function
