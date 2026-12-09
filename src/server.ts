@@ -287,7 +287,56 @@ app.get("/api/approvals", verifyOwner, async (req: OwnerRequest, res) => {
   res.json({ approvals: rows });
 });
 
+async function registerShopifyWebhooks() {
+  const configuredUrl = process.env.SUPABASE_URL!;
+  const callbackUrl = configuredUrl.replace(new RegExp("/+$"), "") + "/functions/v1/shopify-webhook";
+  const topics = [
+    "ORDERS_CREATE", "ORDERS_PAID", "ORDERS_UPDATED", "ORDERS_CANCELLED",
+    "REFUNDS_CREATE", "ORDER_TRANSACTIONS_CREATE",
+    "PRODUCTS_CREATE", "PRODUCTS_UPDATE", "APP_UNINSTALLED"
+  ];
+  const existingData = await shopify(`query ExistingWebhookSubscriptions {
+    webhookSubscriptions(first: 100) { edges { node { id topic uri } } }
+  }`);
+  const existing = new Set<string>((existingData?.webhookSubscriptions?.edges ?? [])
+    .map((edge: any) => String(edge?.node?.topic || "") + "|" + String(edge?.node?.uri || "")));
+  const created: Array<{ topic: string; id: string }> = [];
+  const alreadyPresent: string[] = [];
+  const errors: Array<{ topic: string; message: string }> = [];
+  for (const topic of topics) {
+    if (existing.has(topic + "|" + callbackUrl)) {
+      alreadyPresent.push(topic);
+      continue;
+    }
+    try {
+      const result = await shopify(`mutation CreateWebhookSubscription($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) {
+        webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) {
+          webhookSubscription { id topic uri }
+          userErrors { field message }
+        }
+      }`, { topic, webhookSubscription: { uri: callbackUrl } });
+      const payload = ensureNoUserErrors(result.webhookSubscriptionCreate);
+      const subscription = payload.webhookSubscription;
+      if (!subscription?.id) throw new Error("Shopify returned no webhook subscription ID.");
+      created.push({ topic, id: subscription.id });
+    } catch (error) {
+      errors.push({ topic, message: error instanceof Error ? error.message : "Webhook registration failed." });
+    }
+  }
+  return {
+    callback_url: callbackUrl,
+    created,
+    already_present: alreadyPresent,
+    errors,
+    complete: errors.length === 0,
+    event_delivery_still_needs_verification: true
+  };
+}
+
 async function executeApproval(actionType: string, payload: any) {
+  if (actionType === "WEBHOOKS_REGISTER") {
+    return registerShopifyWebhooks();
+  }
   if (actionType === "INVENTORY_SET") {
     const p = inventorySchema.parse(payload);
     const data = await shopify(`mutation SetAvailable($input: InventorySetQuantitiesInput!) {
