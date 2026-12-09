@@ -1,5 +1,5 @@
 name: Controlled Autopilot CI
-# Final verification covers schema compatibility, retry-safe approvals, Gemini retries, and cursor-based revenue sync.
+# CI also checks paid-order-only aggregation and storage-resilient revenue cursors.
 
 on:
   push:
