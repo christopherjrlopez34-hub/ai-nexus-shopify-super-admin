@@ -373,36 +373,57 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   const parsed = decisionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Decision must be approved or rejected." });
   const owner = ownerId(req);
-  const decision = parsed.data.decision === "approved" ? "APPROVED" : "REJECTED";
-  const { data: item, error } = await db.from("nexus_approvals")
-    .update({ decision, decided_at: new Date().toISOString(), decided_by: owner })
+  const nextDecision = parsed.data.decision === "approved" ? "APPROVED" : "REJECTED";
+
+  const { data: item, error: approvalReadError } = await db.from("nexus_approvals")
+    .select("id,task_id,shop_domain,decision,proposed_diff")
     .eq("id", req.params.id)
     .eq("shop_domain", configuredShopDomain())
-    .eq("decision", "PENDING")
-    .select("id,task_id,shop_domain,proposed_diff")
     .maybeSingle();
-  if (error || !item) return res.status(409).json({ error: "Approval is already processed or was not found." });
+  if (approvalReadError) return res.status(500).json({ error: "Could not load the Nexus approval." });
+  if (!item || item.decision !== "PENDING") return res.status(409).json({ error: "Approval is already processed or was not found." });
 
   const { data: task, error: taskReadError } = await db.from("nexus_tasks")
-    .select("id,idempotency_key,action_type,owner_user_id")
-    .eq("id", item.task_id).eq("owner_user_id", owner).maybeSingle();
+    .select("id,idempotency_key,action_type,owner_user_id,status")
+    .eq("id", item.task_id)
+    .eq("shop_domain", configuredShopDomain())
+    .eq("owner_user_id", owner)
+    .maybeSingle();
   if (taskReadError || !task) return res.status(404).json({ error: "The associated owner task was not found." });
 
   const diff = (item.proposed_diff || {}) as Record<string, any>;
   const actionType = String(diff.action_type || task.action_type);
   const payload = (diff.payload || {}) as Record<string, unknown>;
+  const taskNextStatus = nextDecision === "APPROVED" ? "EXECUTING" : "BLOCKED_REVIEW";
+  const taskError = nextDecision === "REJECTED" ? "Owner rejected this proposed Shopify change." : null;
 
-  if (decision === "REJECTED") {
-    await db.from("nexus_tasks").update({ status: "BLOCKED_REVIEW", last_error: "Owner rejected this proposed Shopify change.", updated_at: new Date().toISOString() }).eq("id", task.id).eq("owner_user_id", owner);
+  const { data: taskClaim, error: taskClaimError } = await db.from("nexus_tasks")
+    .update({ status: taskNextStatus, last_error: taskError, updated_at: new Date().toISOString() })
+    .eq("id", task.id)
+    .eq("owner_user_id", owner)
+    .eq("status", "AWAITING_APPROVAL")
+    .select("id")
+    .maybeSingle();
+  if (taskClaimError || !taskClaim) return res.status(409).json({ error: "The task is no longer awaiting approval; no Shopify action was started." });
+
+  const { data: decidedApproval, error: decisionError } = await db.from("nexus_approvals")
+    .update({ decision: nextDecision, decided_at: new Date().toISOString(), decided_by: owner })
+    .eq("id", item.id)
+    .eq("shop_domain", configuredShopDomain())
+    .eq("decision", "PENDING")
+    .select("id")
+    .maybeSingle();
+  if (decisionError || !decidedApproval) {
+    await db.from("nexus_tasks")
+      .update({ status: "AWAITING_APPROVAL", last_error: null, updated_at: new Date().toISOString() })
+      .eq("id", task.id).eq("owner_user_id", owner).eq("status", taskNextStatus);
+    return res.status(409).json({ error: "The approval changed while this decision was being saved. The task was returned to the approval queue." });
+  }
+
+  if (nextDecision === "REJECTED") {
     await audit(owner, "SHOPIFY_CHANGE_REJECTED", { approval_id: item.id, action_type: actionType }, task.id);
     return res.json({ ok: true, status: "rejected" });
   }
-
-  const { data: claimed, error: claimError } = await db.from("nexus_tasks")
-    .update({ status: "EXECUTING", updated_at: new Date().toISOString() })
-    .eq("id", task.id).eq("owner_user_id", owner).eq("status", "AWAITING_APPROVAL")
-    .select("id").maybeSingle();
-  if (claimError || !claimed) return res.status(409).json({ error: "The task is no longer awaiting approval; no Shopify action was started." });
 
   const { error: executionClaimError } = await db.from("nexus_execution_claims").insert({
     idempotency_key: task.idempotency_key,
