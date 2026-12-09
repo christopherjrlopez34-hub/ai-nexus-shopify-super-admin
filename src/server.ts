@@ -677,8 +677,13 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
 
 app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
   try {
-    const data = await shopify(`query RevenueReconciliation {
-      orders(first: 100, sortKey: CREATED_AT, reverse: true) {
+    const after = req.body?.after;
+    if (after !== undefined && after !== null && (typeof after !== "string" || after.length > 1024)) {
+      return res.status(400).json({ error: "Invalid Shopify order cursor." });
+    }
+    const data = await shopify(`query RevenueReconciliation($after: String) {
+      orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true) {
+        pageInfo { hasNextPage endCursor }
         edges { node {
           id name createdAt processedAt currencyCode displayFinancialStatus
           totalPriceSet { shopMoney { amount currencyCode } }
@@ -692,8 +697,9 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
           } } }
         } }
       }
-    }`);
+    }`, { after: after || null });
     const orders = data?.orders?.edges ?? [];
+    const pageInfo = data?.orders?.pageInfo ?? { hasNextPage: false, endCursor: null };
     let inserted = 0;
     let updated = 0;
     let skipped = 0;
@@ -779,11 +785,14 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
     }
     await audit(ownerId(req), "SHOPIFY_REVENUE_SYNC_COMPLETED", {
       orders_received: orders.length, inserted, updated, skipped,
+      has_more_orders: pageInfo.hasNextPage === true,
       fees_verified: false, cogs_verified: false, profit_calculated: false
     });
     return res.json({
       ok: true, source: "Shopify Admin GraphQL", orders_received: orders.length,
       inserted, updated, skipped, page_limit: 100,
+      has_more_orders: pageInfo.hasNextPage === true,
+      next_cursor: pageInfo.hasNextPage === true ? pageInfo.endCursor : null,
       profit_status: "INCOMPLETE",
       message: "Verified Shopify order totals were reconciled. Payment fees and landed costs remain unverified, so profit is not calculated."
     });
