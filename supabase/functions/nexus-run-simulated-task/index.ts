@@ -207,9 +207,9 @@ Deno.serve(async (req: Request) => {
   try {
     const generated = await generateGeminiDraft({
       model, apiKey,
-      agentName, roleTitle, mission,
+      agentName, roleTitle, mission, title,
       department: safeText(task.department, 80),
-      actionType: safeText(task.action_type, 180),
+      actionType,
       description,
       priority: redactPersonalData(safeText(payload.priority || "Normal", 30)),
       deadline: redactPersonalData(safeText(payload.deadline || "Not set", 40))
