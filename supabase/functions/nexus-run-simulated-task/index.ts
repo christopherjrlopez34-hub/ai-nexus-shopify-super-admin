@@ -45,6 +45,7 @@ async function generateGeminiDraft(input: {
   roleTitle: string;
   mission: string;
   department: string;
+  title: string;
   actionType: string;
   description: string;
   priority: string;
@@ -66,7 +67,8 @@ async function generateGeminiDraft(input: {
     `Role: ${input.roleTitle}`,
     `Department: ${input.department}`,
     `Mission: ${input.mission}`,
-    `Task: ${input.actionType}`,
+    `Task title: ${input.title}`,
+    `Task type: ${input.actionType}`,
     `Priority: ${input.priority}`,
     `Deadline: ${input.deadline || "Not set"}`,
     "",
@@ -179,9 +181,11 @@ Deno.serve(async (req: Request) => {
     agent = data;
   }
 
+  const title = redactPersonalData(safeText(payload.title || payload.task_title || payload.name || task.action_type, 180));
   const description = redactPersonalData(safeText(payload.description));
-  const agentName = safeText(agent?.agent_name || payload.assigned_agent_name || agentKey || "ColorPopMart Agent", 120);
-  const roleTitle = safeText(agent?.role_title || task.department, 160);
+  const agentName = redactPersonalData(safeText(agent?.agent_name || payload.assigned_agent_name || agentKey || "ColorPopMart Agent", 120));
+  const roleTitle = redactPersonalData(safeText(agent?.role_title || task.department, 160));
+  const actionType = redactPersonalData(safeText(task.action_type, 180));
   const mission = redactPersonalData(safeText(agent?.mission || "Prepare safe operational drafts.", 1000));
 
   const startedAt = new Date().toISOString();
@@ -270,25 +274,33 @@ Deno.serve(async (req: Request) => {
       code === "GEMINI_EMPTY_RESPONSE" ? "Gemini returned no usable text. Review the task and retry." :
       code.includes("AbortError") ? "Gemini request timed out. Retry the task later." :
       "Gemini draft generation failed. Check the provider configuration and function logs.";
+    const retryable = httpStatus === 408 || httpStatus === 429 || (httpStatus !== null && httpStatus >= 500) ||
+      code === "GEMINI_EMPTY_RESPONSE" || code.includes("AbortError") || code.includes("TypeError");
     const failure = {
-      runner_state: "FAILED",
+      runner_state: retryable ? "RETRYABLE_FAILURE" : "FAILED",
       provider: "google_gemini",
       model,
       failed_at: completedAt,
       error_code: httpStatus ? `HTTP_${httpStatus}` : code === "GEMINI_EMPTY_RESPONSE" ? code : "PROVIDER_REQUEST_FAILED",
+      retryable,
       external_actions_performed: false
     };
     await admin.from("nexus_tasks").update({
-      status: "FAILED", quality_report: failure, last_error: publicMessage, updated_at: completedAt
+      status: retryable ? "SIMULATED" : "FAILED",
+      quality_report: retryable ? null : failure,
+      last_error: publicMessage,
+      updated_at: completedAt
     }).eq("id", taskId).eq("owner_user_id", ownerId);
     await admin.from("nexus_execution_ledger").update({
-      outcome_status: "FAILED", result_summary: failure, executed_at: completedAt
+      outcome_status: retryable ? "RETRYABLE" : "FAILED", result_summary: failure, executed_at: completedAt
     }).eq("task_id", taskId).eq("mode", "SIMULATED");
     await admin.from("nexus_audit_logs").insert({
       task_id: taskId, shop_domain: task.shop_domain, actor: ownerId,
-      event_type: "GEMINI_AI_DRAFT_FAILED", mode: "SIMULATED",
-      details: { provider: "google_gemini", model, error_code: failure.error_code, external_actions_performed: false }
+      event_type: retryable ? "GEMINI_AI_DRAFT_RETRYABLE" : "GEMINI_AI_DRAFT_FAILED", mode: "SIMULATED",
+      details: { provider: "google_gemini", model, error_code: failure.error_code, retryable, external_actions_performed: false }
     });
-    return reply(502, { error: publicMessage, task_id: taskId, provider: "google_gemini", model });
+    return reply(retryable ? 503 : 502, {
+      error: publicMessage, task_id: taskId, provider: "google_gemini", model, retryable
+    });
   }
 });
