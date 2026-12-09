@@ -13,7 +13,7 @@ for (const key of required) if (!process.env[key]) throw new Error(`Missing requ
 const app = express();
 const port = Number(process.env.PORT || 8787);
 const apiVersion = process.env.SHOPIFY_API_VERSION || "2026-10";
-if (!/^20\\d{2}-(01|04|07|10)$/.test(apiVersion)) throw new Error("SHOPIFY_API_VERSION must be a stable YYYY-MM version.");
+if (!/^20\d{2}-(01|04|07|10)$/.test(apiVersion)) throw new Error("SHOPIFY_API_VERSION must be a stable YYYY-MM version.");
 const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const authClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
 
@@ -61,8 +61,8 @@ class ShopifyAccessRestrictedError extends Error {
 }
 
 async function shopify(query: string, variables: Record<string, unknown> = {}) {
-  const domain = process.env.SHOPIFY_STORE_DOMAIN!.replace(/^https?:\\/\\//i, "").replace(/\\/$/, "");
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\\.myshopify\\.com$/.test(domain)) throw new Error("SHOPIFY_STORE_DOMAIN must be a *.myshopify.com domain.");
+  const domain = process.env.SHOPIFY_STORE_DOMAIN!.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\.myshopify\.com$/.test(domain)) throw new Error("SHOPIFY_STORE_DOMAIN must be a *.myshopify.com domain.");
   const response = await fetch(`https://${domain}/admin/api/${apiVersion}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": process.env.SHOPIFY_ADMIN_TOKEN! },
