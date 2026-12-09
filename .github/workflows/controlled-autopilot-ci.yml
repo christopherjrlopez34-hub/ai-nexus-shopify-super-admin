@@ -1,5 +1,5 @@
 name: Controlled Autopilot CI
-# Final verification includes the latest schema, revenue and webhook safeguards.
+# Final verification covers schema compatibility, retry-safe approvals, Gemini retries, and cursor-based revenue sync.
 
 on:
   push:
