@@ -208,7 +208,7 @@ Deno.serve(async (req: Request) => {
     const generated = await generateGeminiDraft({
       model, apiKey,
       agentName, roleTitle, mission, title,
-      department: safeText(task.department, 80),
+      department: redactPersonalData(safeText(task.department, 80)),
       actionType,
       description,
       priority: redactPersonalData(safeText(payload.priority || "Normal", 30)),
@@ -268,14 +268,15 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     const completedAt = new Date().toISOString();
     const code = error instanceof Error ? error.message : "GEMINI_UNKNOWN_ERROR";
+    const isAbortError = error instanceof Error && error.name === "AbortError";
     const httpMatch = code.match(/^GEMINI_HTTP_(\d+)$/);
     const httpStatus = httpMatch ? Number(httpMatch[1]) : null;
     const publicMessage = httpStatus ? providerErrorMessage(httpStatus) :
       code === "GEMINI_EMPTY_RESPONSE" ? "Gemini returned no usable text. Review the task and retry." :
-      code.includes("AbortError") ? "Gemini request timed out. Retry the task later." :
+      (isAbortError || code.includes("AbortError")) ? "Gemini request timed out. Retry the task later." :
       "Gemini draft generation failed. Check the provider configuration and function logs.";
     const retryable = httpStatus === 408 || httpStatus === 429 || (httpStatus !== null && httpStatus >= 500) ||
-      code === "GEMINI_EMPTY_RESPONSE" || code.includes("AbortError") || code.includes("TypeError");
+      code === "GEMINI_EMPTY_RESPONSE" || (isAbortError || code.includes("AbortError")) || code.includes("TypeError");
     const failure = {
       runner_state: retryable ? "RETRYABLE_FAILURE" : "FAILED",
       provider: "google_gemini",
