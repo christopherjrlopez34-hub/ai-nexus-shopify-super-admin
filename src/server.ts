@@ -342,6 +342,7 @@ async function registerShopifyWebhooks() {
       if (!subscription?.id) throw new Error("Shopify returned no webhook subscription ID.");
       created.push({ topic, id: subscription.id });
     } catch (error) {
+      if (error instanceof ShopifyAccessRestrictedError) throw error;
       errors.push({ topic, message: error instanceof Error ? error.message : "Webhook registration failed." });
     }
   }
@@ -357,7 +358,12 @@ async function registerShopifyWebhooks() {
 
 async function executeApproval(actionType: string, payload: any) {
   if (actionType === "WEBHOOKS_REGISTER") {
-    return registerShopifyWebhooks();
+    const result = await registerShopifyWebhooks();
+    if (!result.complete) {
+      const failures = result.errors.map((entry) => `${entry.topic}: ${entry.message}`).join("; ");
+      throw new Error(`WEBHOOK_REGISTRATION_INCOMPLETE: ${failures || "One or more webhook subscriptions were not registered."}`);
+    }
+    return result;
   }
   if (actionType === "INVENTORY_SET") {
     const p = inventorySchema.parse(payload);
@@ -500,15 +506,39 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     const failedAt = new Date().toISOString();
     if (error instanceof ShopifyAccessRestrictedError) {
-      await getDb().from("nexus_execution_claims")
+      const claimReset = await getDb().from("nexus_execution_claims")
         .update({ claim_state: "RELEASED", resolved_at: failedAt })
-        .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
-      await getDb().from("nexus_approvals")
+        .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id).eq("claim_state", "CLAIMED")
+        .select("idempotency_key").maybeSingle();
+      const approvalReset = await getDb().from("nexus_approvals")
         .update({ decision: "PENDING", decided_at: null, decided_by: null })
-        .eq("id", item.id).eq("decision", "APPROVED");
-      await getDb().from("nexus_tasks")
+        .eq("id", item.id).eq("decision", "APPROVED")
+        .select("id").maybeSingle();
+      const taskReset = await getDb().from("nexus_tasks")
         .update({ status: "AWAITING_APPROVAL", last_error: message, updated_at: failedAt })
-        .eq("id", task.id).eq("owner_user_id", owner).eq("status", "EXECUTING");
+        .eq("id", task.id).eq("owner_user_id", owner).eq("status", "EXECUTING")
+        .select("id").maybeSingle();
+
+      if (claimReset.error || !claimReset.data || approvalReset.error || !approvalReset.data || taskReset.error || !taskReset.data) {
+        await getDb().from("nexus_execution_claims")
+          .update({ claim_state: "UNKNOWN", resolved_at: failedAt })
+          .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
+        await getDb().from("nexus_tasks")
+          .update({ status: "FAILED", last_error: "Retry cleanup incomplete; manual inspection required.", updated_at: failedAt })
+          .eq("id", task.id).eq("owner_user_id", owner);
+        await audit(owner, "SHOPIFY_CHANGE_RETRY_CLEANUP_FAILED", {
+          approval_id: item.id, action_type: actionType, retryable: false,
+          claim_reset_failed: Boolean(claimReset.error || !claimReset.data),
+          approval_reset_failed: Boolean(approvalReset.error || !approvalReset.data),
+          task_reset_failed: Boolean(taskReset.error || !taskReset.data),
+          external_action_started: false
+        }, task.id);
+        return res.status(500).json({
+          error: "Shopify denied the request, but retry cleanup did not fully complete. Automatic retry is blocked; inspect the approval and execution claim before retrying.",
+          code: "SHOPIFY_RETRY_CLEANUP_FAILED", status: "failed", retryable: false
+        });
+      }
+
       await audit(owner, "SHOPIFY_CHANGE_REQUEUED_ACCESS_RESTRICTED", {
         approval_id: item.id, action_type: actionType, retryable: true, external_action_started: false
       }, task.id);
@@ -583,14 +613,21 @@ function amountFromMoneySet(value: any): { amount: number; currency: string } | 
 }
 
 app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
-  const { data, error } = await getDb().from("nexus_revenue_ledger")
-    .select("source_type,is_verified,currency_code,gross_amount,fees_amount,net_amount,metadata,recorded_at")
-    .eq("shop_domain", configuredShopDomain())
-    .eq("source_type", "SHOPIFY_ORDER")
-    .order("recorded_at", { ascending: false })
-    .limit(5000);
-  if (error) return res.status(500).json({ error: "Could not read the existing Nexus revenue ledger." });
-  const verified = (data ?? []).filter(row => row.is_verified === true);
+  const ledgerRows: any[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await getDb().from("nexus_revenue_ledger")
+      .select("source_type,is_verified,currency_code,gross_amount,fees_amount,net_amount,metadata,recorded_at")
+      .eq("shop_domain", configuredShopDomain())
+      .eq("source_type", "SHOPIFY_ORDER")
+      .order("recorded_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) return res.status(500).json({ error: "Could not read the existing Nexus revenue ledger." });
+    const page = data ?? [];
+    ledgerRows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  const verified = ledgerRows.filter(row => row.is_verified === true);
   const paidOrders = verified.filter(row => {
     const financialStatus = String((row.metadata as Record<string, any> | null)?.financial_status || "").toUpperCase();
     return ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(financialStatus);
@@ -697,6 +734,7 @@ app.get("/api/revenue", verifyOwner, async (req: OwnerRequest, res) => {
     orders_with_verified_fees: ordersWithVerifiedFees,
     orders_missing_fees: ordersMissingFees,
     saved_unit_cost_records: costRows?.length ?? 0,
+    ledger_rows_reconciled: ledgerRows.length,
     records: enrichedRecords
   });
 });
