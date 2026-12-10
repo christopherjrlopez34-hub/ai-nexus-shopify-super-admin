@@ -45,7 +45,9 @@ The Worker reuses the existing ColorPopMart Nexus schema. It does not create or 
 ## Gemini and Edge Functions
 
 - Add `GEMINI_API_KEY` as a Supabase Edge Function secret. Never paste it into the repository or chat.
-- Deploy `nexus-safe-queue`, `nexus-run-simulated-task`, and `shopify-webhook` after this pull request is reviewed and merged.
+- Before registering Shopify callbacks, add `SHOPIFY_API_SECRET` (the Shopify app client secret) and `SUPABASE_SERVICE_ROLE_KEY` as Supabase Edge Function secrets for the webhook receiver. The webhook's HMAC check remains enabled.
+- The repository's `supabase/config.toml` disables Supabase platform JWT verification only for `shopify-webhook`; Shopify callbacks are authenticated by the handler's Shopify HMAC verification. Keep JWT verification enabled for the owner-authenticated task functions.
+- Deploy `nexus-safe-queue`, `nexus-run-simulated-task`, and `shopify-webhook` after reviewing the code and confirming the required Edge Function secrets are present.
 - Gemini creates draft task output only. It does not publish products, message customers, spend money, issue refunds, or change Shopify records.
 - Verify a real owner-authenticated test task and confirm the output, task state, execution ledger and audit record are saved.
 
