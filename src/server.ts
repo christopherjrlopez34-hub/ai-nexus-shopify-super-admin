@@ -471,7 +471,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   // Live Shopify mutations are disabled unless the owner explicitly enables both safety switches.
   // Simulated tasks may only be reviewed as AI drafts; they never reach Shopify mutation handlers.
   const requestedAction = String(((item.proposed_diff || {}) as Record<string, any>).action_type || task.action_type);
-  if (requestedAction !== "AI_DRAFT_REVIEW" &&
+  if (nextDecision === "APPROVED" && requestedAction !== "AI_DRAFT_REVIEW" &&
       (task.mode !== "LIVE" || process.env.NEXUS_SAFE_MODE !== "false" || process.env.LIVE_SHOPIFY_ACTIONS_ENABLED !== "true")) {
     return res.status(423).json({ error: "Live Shopify actions are disabled. Keep NEXUS in safe mode until the owner explicitly enables live execution after verification.", code: "LIVE_ACTIONS_DISABLED" });
   }
