@@ -403,6 +403,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   if (!item || item.decision !== "PENDING") return res.status(409).json({ error: "Approval is already processed or was not found." });
 
   const { data: task, error: taskReadError } = await getDb().from("nexus_tasks")
+    .select("id,idempotency_key,action_type,owner_user_id,status")
     .select("id,idempotency_key,action_type,owner_user_id,status,mode,quality_report")
     .eq("id", item.task_id)
     .eq("shop_domain", configuredShopDomain())
