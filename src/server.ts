@@ -562,15 +562,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     .eq("idempotency_key", task.idempotency_key)
     .maybeSingle();
   let executionClaimError: Error | null = priorClaimError ? new Error(priorClaimError.message) : null;
-  if (!executionClaimError && priorClaim?.claim_state === "RELEASED") {
-    const { data: reclaimed, error } = await getDb().from("nexus_execution_claims")
-      .update({ claim_state: "CLAIMED", claimed_by: owner, claimed_at: new Date().toISOString(), resolved_at: null })
-      .eq("idempotency_key", task.idempotency_key)
-      .eq("claim_state", "RELEASED")
-      .select("idempotency_key")
-      .maybeSingle();
-    executionClaimError = error ? new Error(error.message) : (!reclaimed ? new Error("Execution claim was not available for retry.") : null);
-  } else if (!executionClaimError && !priorClaim) {
+  if (!executionClaimError && !priorClaim) {
     const { error } = await getDb().from("nexus_execution_claims").insert({
       idempotency_key: task.idempotency_key,
       task_id: task.id,
@@ -613,15 +605,47 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     const failedAt = new Date().toISOString();
     if (error instanceof ShopifyAccessRestrictedError) {
-      await getDb().from("nexus_execution_claims")
-        .update({ claim_state: "RELEASED", resolved_at: failedAt })
-        .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
-      await getDb().from("nexus_approvals")
-        .update({ decision: "PENDING", decided_at: null, decided_by: null })
+      // The existing database constraint does not allow a RELEASED claim state.
+      // Shopify explicitly denied this request, so remove only this still-claimed row
+      // before returning the unchanged proposal to the owner's approval queue.
+      const { data: releasedClaim, error: claimReleaseError } = await getDb().from("nexus_execution_claims")
+        .delete()
+        .eq("idempotency_key", task.idempotency_key)
+        .eq("task_id", task.id)
+        .eq("claim_state", "CLAIMED")
+        .select("idempotency_key")
+        .maybeSingle();
+      if (claimReleaseError || !releasedClaim) {
+        const blockedMessage = "Shopify denied access and the execution claim could not be safely released. Manual inspection is required before retrying.";
+        await getDb().from("nexus_tasks")
+          .update({ status: "FAILED", last_error: blockedMessage, updated_at: failedAt })
+          .eq("id", task.id).eq("owner_user_id", owner);
+        await getDb().from("nexus_approvals")
+          .update({ execution_status: "BLOCKED", last_error: blockedMessage })
+          .eq("id", item.id);
+        await audit(owner, "SHOPIFY_CHANGE_RESTRICTED_CLAIM_RELEASE_FAILED", {
+          approval_id: item.id, action_type: actionType, external_action_started: false
+        }, task.id);
+        return res.status(500).json({
+          error: blockedMessage, code: "EXECUTION_CLAIM_RELEASE_FAILED", status: "blocked"
+        });
+      }
+      const { error: approvalResetError } = await getDb().from("nexus_approvals")
+        .update({ decision: "PENDING", decided_at: null, decided_by: null, execution_status: "WAITING_APPROVAL", last_error: message })
         .eq("id", item.id).eq("decision", "APPROVED");
-      await getDb().from("nexus_tasks")
+      const { error: taskResetError } = await getDb().from("nexus_tasks")
         .update({ status: "AWAITING_APPROVAL", last_error: message, updated_at: failedAt })
         .eq("id", task.id).eq("owner_user_id", owner).eq("status", "EXECUTING");
+      if (approvalResetError || taskResetError) {
+        const resetMessage = "Shopify denied access, but the approval/task state could not be fully reset. Inspect before retrying.";
+        await getDb().from("nexus_tasks")
+          .update({ status: "FAILED", last_error: resetMessage, updated_at: failedAt })
+          .eq("id", task.id).eq("owner_user_id", owner);
+        await audit(owner, "SHOPIFY_CHANGE_RESTRICTED_STATE_RESET_FAILED", {
+          approval_id: item.id, action_type: actionType, external_action_started: false
+        }, task.id);
+        return res.status(500).json({ error: resetMessage, code: "APPROVAL_RESET_FAILED", status: "blocked" });
+      }
       await audit(owner, "SHOPIFY_CHANGE_REQUEUED_ACCESS_RESTRICTED", {
         approval_id: item.id, action_type: actionType, retryable: true, external_action_started: false
       }, task.id);
