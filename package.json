@@ -28,5 +28,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "wrangler": "^4.68.0"
+  },
+  "overrides": {
+    "iconv-lite": "0.7.3"
   }
 }
