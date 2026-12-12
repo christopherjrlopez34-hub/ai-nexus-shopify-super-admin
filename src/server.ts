@@ -404,6 +404,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
 
   const { data: task, error: taskReadError } = await getDb().from("nexus_tasks")
     .select("id,idempotency_key,action_type,owner_user_id,status")
+    .select("id,idempotency_key,action_type,owner_user_id,status,mode,quality_report")
     .eq("id", item.task_id)
     .eq("shop_domain", configuredShopDomain())
     .eq("owner_user_id", owner)
@@ -437,6 +438,53 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
       .update({ status: "AWAITING_APPROVAL", last_error: null, updated_at: new Date().toISOString() })
       .eq("id", task.id).eq("owner_user_id", owner).eq("status", taskNextStatus);
     return res.status(409).json({ error: "The approval changed while this decision was being saved. The task was returned to the approval queue." });
+  }
+
+  if (actionType === "AI_DRAFT_REVIEW") {
+    const reviewedAt = new Date().toISOString();
+    const finalStatus = nextDecision === "APPROVED" ? "SUCCEEDED" : "BLOCKED_REVIEW";
+    const reviewResult = {
+      ...((task.quality_report || {}) as Record<string, unknown>),
+      owner_review: {
+        decision: nextDecision,
+        decided_at: reviewedAt,
+        decided_by: owner,
+        external_actions_performed: false
+      }
+    };
+    const { error: reviewTaskError } = await getDb().from("nexus_tasks")
+      .update({
+        status: finalStatus,
+        quality_report: reviewResult,
+        last_error: nextDecision === "REJECTED" ? "Owner rejected the AI draft; no external action was performed." : null,
+        updated_at: reviewedAt
+      })
+      .eq("id", task.id).eq("owner_user_id", owner);
+    const { error: reviewApprovalError } = await getDb().from("nexus_approvals")
+      .update({
+        execution_status: nextDecision === "APPROVED" ? "SUCCEEDED" : "BLOCKED",
+        execution_result: reviewResult,
+        executed_at: reviewedAt
+      })
+      .eq("id", item.id);
+    if (task.mode === "SIMULATED") {
+      const { error: reviewLedgerError } = await getDb().from("nexus_execution_ledger")
+        .update({ outcome_status: finalStatus, result_summary: reviewResult, executed_at: reviewedAt })
+        .eq("task_id", task.id).eq("mode", "SIMULATED");
+      if (reviewLedgerError) console.error("AI draft review ledger update failed:", reviewLedgerError.message);
+    }
+    if (reviewTaskError || reviewApprovalError) {
+      return res.status(500).json({ error: "The AI draft decision was recorded, but its review status could not be fully saved. Inspect the task before retrying." });
+    }
+    await audit(owner, nextDecision === "APPROVED" ? "AI_DRAFT_APPROVED" : "AI_DRAFT_REJECTED", {
+      approval_id: item.id, action_type: actionType, external_actions_performed: false
+    }, task.id);
+    return res.json({
+      ok: true,
+      status: nextDecision === "APPROVED" ? "approved" : "rejected",
+      external_actions_performed: false,
+      message: "This decision reviews the AI draft only. No Shopify action was executed."
+    });
   }
 
   if (nextDecision === "REJECTED") {
