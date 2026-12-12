@@ -979,3 +979,4 @@ app.post("/api/revenue/sync", verifyOwner, async (req: OwnerRequest, res) => {
 });
 
 export { app };
+export default app;
