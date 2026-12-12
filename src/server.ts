@@ -148,7 +148,7 @@ app.get("/api/health", (_req, res) => {
   const requiredKeys = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"];
   const missing = requiredKeys.filter(key => !process.env[key]);
   return res.status(missing.length ? 503 : 200).json({
-    ok: missing.length === 0, service: "nexus-shopify-command-center", runtime: "cloudflare-workers",
+    ok: missing.length === 0, service: "nexus-shopify-command-center", runtime: process.env.VERCEL === "1" ? "vercel-nodejs" : "cloudflare-workers",
     supabaseConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY),
     shopifyConfigured: Boolean(process.env.SHOPIFY_STORE_DOMAIN && process.env.SHOPIFY_ADMIN_TOKEN),
     ownerConfigured: Boolean(process.env.OWNER_USER_ID), apiVersion, missing
