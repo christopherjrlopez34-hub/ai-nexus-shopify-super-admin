@@ -79,8 +79,8 @@ class ShopifyAccessRestrictedError extends Error {
 }
 
 async function shopify(query: string, variables: Record<string, unknown> = {}) {
-  const domain = requiredEnv("SHOPIFY_STORE_DOMAIN").replace(/^https?:\\/\\//i, "").replace(/\\/$/, "");
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\\.myshopify\\.com$/.test(domain)) throw new Error("SHOPIFY_STORE_DOMAIN must be a *.myshopify.com domain.");
+  const domain = requiredEnv("SHOPIFY_STORE_DOMAIN").replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\.myshopify\.com$/.test(domain)) throw new Error("SHOPIFY_STORE_DOMAIN must be a *.myshopify.com domain.");
   const response = await fetch(`https://${domain}/admin/api/${apiVersion}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": requiredEnv("SHOPIFY_ADMIN_TOKEN") },
