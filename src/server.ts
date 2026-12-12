@@ -3,6 +3,11 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import path from "node:path";
+import { analyzeStore, fleetAgents, fleetDecisionSchema } from "./fleet.js";
+
+const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"] as const;
+for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 import { createHash, randomUUID } from "node:crypto";
 
 const app = express();
@@ -28,11 +33,11 @@ const inventorySchema = z.object({
 });
 const productSchema = z.object({
   productId: z.string().min(1),
-  changes: z.object({ title: z.string().trim().min(1).max(255).optional(), vendor: z.string().trim().max(255).optional(), productType: z.string().trim().max(255).optional(), descriptionHtml: z.string().max(20_000).optional() }).refine(v => Object.keys(v).length > 0, "Provide at least one product field to update."),
+  changes: z.object({ title: z.string().trim().min(1).max(255).optional(), vendor: z.string().trim().max(255).optional(), productType: z.string().trim().max(255).optional(), descriptionHtml: z.string().max(100_000).optional() }).refine(value => Object.keys(value).length > 0, "Provide at least one product field."),
 });
 const variantSchema = z.object({
   productId: z.string().min(1), variantId: z.string().min(1),
-  changes: z.object({ price: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).optional(), compareAtPrice: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).nullable().optional(), sku: z.string().max(255).optional(), barcode: z.string().max(255).optional() }).refine(v => Object.keys(v).length > 0, "Provide at least one variant field to update."),
+  changes: z.object({ price: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).optional(), compareAtPrice: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).nullable().optional(), sku: z.string().max(255).optional(), barcode: z.string().max(255).optional() }).refine(value => Object.keys(value).length > 0, "Provide at least one variant field."),
 });
 const decisionSchema = z.object({ decision: z.enum(["approved", "rejected"]) });
 const unitEconomicsSchema = z.object({
@@ -45,7 +50,7 @@ const unitEconomicsSchema = z.object({
   currencyCode: z.string().trim().regex(/^[A-Z]{3}$/)
 });
 
-app.use(helmet({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"], "style-src": ["'self'", "'unsafe-inline'"] } } }));
+app.use(helmet({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
 app.use(express.json({ limit: "100kb" }));
 app.use("/api/", rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
 
@@ -83,6 +88,10 @@ async function shopify(query: string, variables: Record<string, unknown> = {}) {
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": process.env.SHOPIFY_ADMIN_TOKEN! },
     body: JSON.stringify({ query, variables }),
   });
+  const body = await response.json() as { data?: any; errors?: Array<{ message: string }> };
+  if (!response.ok) throw new Error(`Shopify API returned HTTP ${response.status}.`);
+  if (body.errors?.length) throw new Error(body.errors.map(e => e.message).join("; "));
+  if (!body.data) throw new Error("Shopify returned no data.");
   const raw = await response.text();
   let body: { data?: any; errors?: Array<{ message: string }> };
   try { body = JSON.parse(raw) as typeof body; }
@@ -147,7 +156,7 @@ app.get("/api/shop-data", verifyOwner, async (_req: OwnerRequest, res) => {
       shop { name }
       locations(first: 50) { edges { node { id name isActive } } }
       products(first: 100, sortKey: TITLE) { edges { node {
-        id title vendor productType descriptionHtml
+        id title vendor productType descriptionHtml status
         variants(first: 100) { edges { node {
           id title sku barcode price compareAtPrice
           inventoryItem { id tracked inventoryLevels(first: 50) { edges { node { location { id name } quantities(names: ["available"]) { name quantity } } } } }
@@ -158,6 +167,65 @@ app.get("/api/shop-data", verifyOwner, async (_req: OwnerRequest, res) => {
   } catch (error) { const status = error instanceof ShopifyAccessRestrictedError ? error.statusCode : 502; res.status(status).json({ error: error instanceof Error ? error.message : "Shopify read failed.", code: error instanceof ShopifyAccessRestrictedError ? "SHOPIFY_ACCESS_RESTRICTED" : "SHOPIFY_READ_FAILED", storeAccess: error instanceof ShopifyAccessRestrictedError ? "restricted" : "unknown" }); }
 });
 
+// The department fleet performs read-only rule-based checks against live Shopify data.
+// It never receives a Shopify mutation capability; owners still use the existing approval workflow for writes.
+app.get("/api/fleet", verifyOwner, async (req: OwnerRequest, res) => {
+  const owner = ownerId(req);
+  const [runs, tasks] = await Promise.all([
+    db.from("fleet_runs").select("id,status,task_count,summary,error_message,created_at,finished_at").eq("owner_id", owner).order("created_at", { ascending: false }).limit(10),
+    db.from("fleet_tasks").select("id,run_id,department_id,agent_name,title,summary,severity,evidence,status,created_at,reviewed_at").eq("owner_id", owner).order("created_at", { ascending: false }).limit(100),
+  ]);
+  if (runs.error || tasks.error) return res.status(500).json({ error: "Could not load fleet data. Apply supabase/migration_agent_fleet.sql and try again." });
+  res.json({ agents: fleetAgents, runs: runs.data ?? [], tasks: tasks.data ?? [] });
+});
+
+app.post("/api/fleet/run", verifyOwner, async (req: OwnerRequest, res) => {
+  const owner = ownerId(req);
+  const { data: run, error: runError } = await db.from("fleet_runs").insert({ owner_id: owner, status: "running" }).select("id").single();
+  if (runError || !run) return res.status(500).json({ error: "Could not start fleet scan. Apply the fleet migration and try again." });
+  try {
+    const data = await shopify(`query FleetReadOnlyScan {
+      products(first: 100, sortKey: TITLE) { edges { node {
+        id title vendor productType descriptionHtml status
+        variants(first: 100) { edges { node {
+          id title sku price compareAtPrice
+          inventoryItem { tracked unitCost { amount } inventoryLevels(first: 50) { edges { node { location { name } quantities(names: ["available"]) { name quantity } } } } }
+        } } }
+      } } }
+    }`);
+    const products = (data.products?.edges ?? []).map((edge: { node: unknown }) => edge.node);
+    const findings = analyzeStore(products);
+    const rows = findings.map(finding => ({ ...finding, run_id: run.id, owner_id: owner }));
+    const { error: tasksError } = await db.from("fleet_tasks").insert(rows);
+    if (tasksError) throw new Error("Could not save agent findings. Apply the fleet migration and try again.");
+    const summary = { products_checked: products.length, departments_run: findings.length, findings: findings.filter(item => item.severity !== "info").length };
+    const { error: updateError } = await db.from("fleet_runs").update({ status: "completed", task_count: findings.length, summary, finished_at: new Date().toISOString() }).eq("id", run.id).eq("owner_id", owner);
+    if (updateError) throw new Error("Scan completed but its run summary could not be saved.");
+    await audit(owner, "SHOPIFY_AGENT_FLEET_SCAN_COMPLETED", { run_id: run.id, ...summary });
+    return res.json({ run_id: run.id, summary, tasks: findings });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Fleet scan failed.";
+    await db.from("fleet_runs").update({ status: "failed", error_message: message, finished_at: new Date().toISOString() }).eq("id", run.id).eq("owner_id", owner);
+    await audit(owner, "SHOPIFY_AGENT_FLEET_SCAN_FAILED", { run_id: run.id, error: message });
+    return res.status(502).json({ error: message, run_id: run.id });
+  }
+});
+
+app.post("/api/fleet/tasks/:id/decide", verifyOwner, async (req: OwnerRequest, res) => {
+  const parsed = fleetDecisionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Decision must be reviewed or dismissed." });
+  const owner = ownerId(req);
+  const { data, error } = await db.from("fleet_tasks").update({ status: parsed.data.decision, reviewed_at: new Date().toISOString() }).eq("id", req.params.id).eq("owner_id", owner).eq("status", "awaiting_review").select("id,status").single();
+  if (error || !data) return res.status(409).json({ error: "Task was already reviewed or was not found." });
+  await audit(owner, "SHOPIFY_AGENT_TASK_" + parsed.data.decision.toUpperCase(), { task_id: data.id });
+  res.json({ ok: true, task: data });
+});
+
+async function createApproval(owner: string, actionType: string, title: string, payload: Record<string, unknown>, res: Response) {
+  const { data, error } = await db.from("approval_requests").insert({ owner_id: owner, action_type: actionType, title, payload, status: "pending" }).select("id,title,action_type,payload,status,created_at").single();
+  if (error || !data) return res.status(500).json({ error: "Could not queue approval. Apply the migration and check server configuration." });
+  await audit(owner, "SHOPIFY_CHANGE_QUEUED", { approval_id: data.id, action_type: actionType, title });
+  return res.status(201).json({ approval: data });
 function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   if (value && typeof value === "object") {
@@ -392,6 +460,10 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   const parsed = decisionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Decision must be approved or rejected." });
   const owner = ownerId(req);
+  const { data: item, error } = await db.from("approval_requests").update({ status: parsed.data.decision === "approved" ? "executing" : "rejected", decided_at: new Date().toISOString(), decided_by: owner }).eq("id", req.params.id).eq("owner_id", owner).eq("status", "pending").select("*").single();
+  if (error || !item) return res.status(409).json({ error: "Approval is already processed or was not found." });
+  if (parsed.data.decision === "rejected") {
+    await audit(owner, "SHOPIFY_CHANGE_REJECTED", { approval_id: item.id, action_type: item.action_type });
   const nextDecision = parsed.data.decision === "approved" ? "APPROVED" : "REJECTED";
 
   const { data: item, error: approvalReadError } = await getDb().from("nexus_approvals")
