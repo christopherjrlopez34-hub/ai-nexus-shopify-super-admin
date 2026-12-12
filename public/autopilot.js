@@ -132,7 +132,7 @@
 
       const facts = document.createElement('div');
       facts.className = 'approval-meta';
-      const completion = task.quality_report?.runner_state === 'COMPLETED_TEMPLATE' ? 100 : Number(payload.completion_percentage || 0);
+      const completion = task.quality_report?.quality_gate?.passed ? 100 : Number(payload.completion_percentage || 0);
       facts.textContent = `Priority: ${payload.priority || 'Normal'} · Deadline: ${payload.deadline || 'Not set'} · Supervisor: ${payload.supervisor || 'Boss AI'} · Completion: ${completion}%`;
       card.append(facts);
 
@@ -144,13 +144,20 @@
       }
 
       const report = task.quality_report;
-      if (report?.output) {
+      if (report?.result || report?.output) {
         const details = document.createElement('details');
         const summary = document.createElement('summary');
-        summary.textContent = 'Open saved safe-mode draft';
+        summary.textContent = report.result ? 'Open saved structured AI deliverable' : 'Open saved safe-mode draft';
         const pre = document.createElement('pre');
         pre.className = 'approval-payload';
-        pre.textContent = report.output;
+        pre.textContent = report.result
+          ? [
+              "SUMMARY\n" + report.result.summary,
+              "DELIVERABLE\n" + report.result.deliverable,
+              "NEXT STEPS\n" + (report.result.next_steps || []).map((step, index) => `${index + 1}. ${step}`).join("\n"),
+              report.result.needs_approval ? "OWNER APPROVAL REQUIRED\n" + report.result.approval_reason : "OWNER APPROVAL\nNo external action requested."
+            ].join("\n\n")
+          : report.output;
         details.append(summary, pre);
         card.append(details);
         const note = document.createElement('p');
@@ -165,14 +172,17 @@
         const run = document.createElement('button');
         run.type = 'button';
         run.className = 'button secondary';
-        run.textContent = 'Generate Gemini AI draft';
+        run.textContent = 'Run minion · Generate AI draft';
         run.addEventListener('click', async () => {
           run.disabled = true;
           try {
             say('Generating and saving a safe Gemini draft…');
-            await edge('nexus-run-simulated-task', 'POST', { task_id: task.id });
+            const runResult = await edge('nexus-run-simulated-task', 'POST', { task_id: task.id });
             await load();
-            say('Gemini AI draft saved for review. No Shopify write or external action was performed.');
+            window.dispatchEvent(new Event('nexus:approvals-updated'));
+            say(runResult.status === 'AWAITING_APPROVAL'
+              ? 'Structured AI draft saved and routed to the Owner Approval Airlock. No Shopify write or external action was performed.'
+              : 'Structured Gemini AI draft saved. No Shopify write or external action was performed.');
           } catch (error) {
             run.disabled = false;
             say(error.message, true);
@@ -190,16 +200,19 @@
     agents = data.agents || [];
     tasks = data.tasks || [];
     const provider = data.ai_provider || {};
+    let aiHealth = null;
+    try { aiHealth = await edge('nexus-run-simulated-task', 'GET'); }
+    catch (healthError) { aiHealth = { ok: false, error: healthError.message }; }
     const providerStatus = $('aiProviderStatus');
     const providerDetail = $('aiProviderDetail');
     const providerNotice = $('aiProviderNotice');
-    if (providerStatus) providerStatus.textContent = provider.configured ? 'KEY SET' : 'KEY REQUIRED';
-    if (providerDetail) providerDetail.textContent = provider.configured
-      ? `${provider.model || 'Gemini model'} · key present; model test required`
-      : 'Add GEMINI_API_KEY to Supabase Edge Function secrets';
-    if (providerNotice) providerNotice.textContent = provider.configured
-      ? `Gemini ${provider.model || ''} has an API key configured. Run an authenticated task to verify model access; live Shopify changes remain owner-approved.`
-      : 'Gemini API key is not configured. Add GEMINI_API_KEY to Supabase Edge Function secrets. Tasks can still be saved; AI draft generation will remain unavailable.';
+    if (providerStatus) providerStatus.textContent = aiHealth?.ok ? 'ENDPOINT READY' : provider.configured ? 'KEY SET' : 'KEY REQUIRED';
+    if (providerDetail) providerDetail.textContent = aiHealth?.ok
+      ? `${aiHealth.model || provider.model || 'Gemini model'} · authenticated endpoint ready; model test runs with first task`
+      : aiHealth?.error || 'Add GEMINI_API_KEY to Supabase Edge Function secrets';
+    if (providerNotice) providerNotice.textContent = aiHealth?.ok
+      ? `Gemini ${aiHealth.model || provider.model || ''} endpoint is reachable. Structured task output is saved to Supabase; customer-facing or external actions enter the Owner Approval Airlock. A successful GET does not prove model access; the first POST task verifies that.`
+      : `Gemini endpoint check failed: ${aiHealth?.error || 'AI provider not configured'}. Tasks can still be saved; AI draft generation remains unavailable until the server-side provider is configured.`;
     renderAgents();
     renderTasks();
     const agentCount = $('agentCount');
