@@ -38,3 +38,15 @@ drop policy if exists "Owners read their fleet tasks" on public.fleet_tasks;
 create policy "Owners read their fleet tasks" on public.fleet_tasks for select using (auth.uid() = owner_id);
 
 -- Writes are performed by the server service-role client only after owner JWT validation.
+
+
+-- Explicit API grants: authenticated owners can read only through the RLS
+-- policies above; all writes are performed by the verified server Worker.
+revoke all on table public.fleet_runs from anon;
+revoke all on table public.fleet_tasks from anon;
+grant select on table public.fleet_runs to authenticated;
+grant select on table public.fleet_tasks to authenticated;
+grant all on table public.fleet_runs to service_role;
+grant all on table public.fleet_tasks to service_role;
+
+-- Do not grant browser-side insert/update/delete. RLS remains enabled.

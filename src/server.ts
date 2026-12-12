@@ -1,4 +1,4 @@
-import express, { type NextFunction, type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
@@ -6,8 +6,6 @@ import { z } from "zod";
 import path from "node:path";
 import { analyzeStore, fleetAgents, fleetDecisionSchema } from "./fleet.js";
 
-const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OWNER_USER_ID", "SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"] as const;
-for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 import { createHash, randomUUID } from "node:crypto";
 
 const app = express();
@@ -50,9 +48,19 @@ const unitEconomicsSchema = z.object({
   currencyCode: z.string().trim().regex(/^[A-Z]{3}$/)
 });
 
-app.use(helmet({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
+// Normalize CommonJS package call signatures for both the Cloudflare and Vercel TypeScript builders.
+const helmetFactory = helmet as unknown as (options?: unknown) => RequestHandler;
+const rateLimitFactory = rateLimit as unknown as (options?: unknown) => RequestHandler;
+app.use(helmetFactory({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
 app.use(express.json({ limit: "100kb" }));
-app.use("/api/", rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
+// Initialize express-rate-limit on the first request, not during Worker global startup.
+// Cloudflare Workers prohibit timer creation in global scope; lazy initialization keeps
+// the existing API rate limit while creating its store inside the request handler.
+let apiRateLimiter: RequestHandler | undefined;
+app.use("/api/", (req, res, next) => {
+  apiRateLimiter ??= rateLimitFactory({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false });
+  return apiRateLimiter(req, res, next);
+});
 
 async function verifyOwner(req: OwnerRequest, res: Response, next: NextFunction) {
   try {
@@ -81,17 +89,14 @@ class ShopifyAccessRestrictedError extends Error {
 }
 
 async function shopify(query: string, variables: Record<string, unknown> = {}) {
-  const domain = process.env.SHOPIFY_STORE_DOMAIN!.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  const domain = requiredEnv("SHOPIFY_STORE_DOMAIN").replace(/^https?:\/\//i, "").replace(/\/$/, "");
   if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\.myshopify\.com$/.test(domain)) throw new Error("SHOPIFY_STORE_DOMAIN must be a *.myshopify.com domain.");
   const response = await fetch(`https://${domain}/admin/api/${apiVersion}/graphql.json`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": process.env.SHOPIFY_ADMIN_TOKEN! },
+    headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": requiredEnv("SHOPIFY_ADMIN_TOKEN") },
     body: JSON.stringify({ query, variables }),
   });
-  const body = await response.json() as { data?: any; errors?: Array<{ message: string }> };
-  if (!response.ok) throw new Error(`Shopify API returned HTTP ${response.status}.`);
-  if (body.errors?.length) throw new Error(body.errors.map(e => e.message).join("; "));
-  if (!body.data) throw new Error("Shopify returned no data.");
+  // Consume the response stream once; calling json() and text() on one response fails.
   const raw = await response.text();
   let body: { data?: any; errors?: Array<{ message: string }> };
   try { body = JSON.parse(raw) as typeof body; }
@@ -172,8 +177,8 @@ app.get("/api/shop-data", verifyOwner, async (_req: OwnerRequest, res) => {
 app.get("/api/fleet", verifyOwner, async (req: OwnerRequest, res) => {
   const owner = ownerId(req);
   const [runs, tasks] = await Promise.all([
-    db.from("fleet_runs").select("id,status,task_count,summary,error_message,created_at,finished_at").eq("owner_id", owner).order("created_at", { ascending: false }).limit(10),
-    db.from("fleet_tasks").select("id,run_id,department_id,agent_name,title,summary,severity,evidence,status,created_at,reviewed_at").eq("owner_id", owner).order("created_at", { ascending: false }).limit(100),
+    getDb().from("fleet_runs").select("id,status,task_count,summary,error_message,created_at,finished_at").eq("owner_id", owner).order("created_at", { ascending: false }).limit(10),
+    getDb().from("fleet_tasks").select("id,run_id,department_id,agent_name,title,summary,severity,evidence,status,created_at,reviewed_at").eq("owner_id", owner).order("created_at", { ascending: false }).limit(100),
   ]);
   if (runs.error || tasks.error) return res.status(500).json({ error: "Could not load fleet data. Apply supabase/migration_agent_fleet.sql and try again." });
   res.json({ agents: fleetAgents, runs: runs.data ?? [], tasks: tasks.data ?? [] });
@@ -181,7 +186,7 @@ app.get("/api/fleet", verifyOwner, async (req: OwnerRequest, res) => {
 
 app.post("/api/fleet/run", verifyOwner, async (req: OwnerRequest, res) => {
   const owner = ownerId(req);
-  const { data: run, error: runError } = await db.from("fleet_runs").insert({ owner_id: owner, status: "running" }).select("id").single();
+  const { data: run, error: runError } = await getDb().from("fleet_runs").insert({ owner_id: owner, status: "running" }).select("id").single();
   if (runError || !run) return res.status(500).json({ error: "Could not start fleet scan. Apply the fleet migration and try again." });
   try {
     const data = await shopify(`query FleetReadOnlyScan {
@@ -196,16 +201,16 @@ app.post("/api/fleet/run", verifyOwner, async (req: OwnerRequest, res) => {
     const products = (data.products?.edges ?? []).map((edge: { node: unknown }) => edge.node);
     const findings = analyzeStore(products);
     const rows = findings.map(finding => ({ ...finding, run_id: run.id, owner_id: owner }));
-    const { error: tasksError } = await db.from("fleet_tasks").insert(rows);
+    const { error: tasksError } = await getDb().from("fleet_tasks").insert(rows);
     if (tasksError) throw new Error("Could not save agent findings. Apply the fleet migration and try again.");
     const summary = { products_checked: products.length, departments_run: findings.length, findings: findings.filter(item => item.severity !== "info").length };
-    const { error: updateError } = await db.from("fleet_runs").update({ status: "completed", task_count: findings.length, summary, finished_at: new Date().toISOString() }).eq("id", run.id).eq("owner_id", owner);
+    const { error: updateError } = await getDb().from("fleet_runs").update({ status: "completed", task_count: findings.length, summary, finished_at: new Date().toISOString() }).eq("id", run.id).eq("owner_id", owner);
     if (updateError) throw new Error("Scan completed but its run summary could not be saved.");
     await audit(owner, "SHOPIFY_AGENT_FLEET_SCAN_COMPLETED", { run_id: run.id, ...summary });
     return res.json({ run_id: run.id, summary, tasks: findings });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Fleet scan failed.";
-    await db.from("fleet_runs").update({ status: "failed", error_message: message, finished_at: new Date().toISOString() }).eq("id", run.id).eq("owner_id", owner);
+    await getDb().from("fleet_runs").update({ status: "failed", error_message: message, finished_at: new Date().toISOString() }).eq("id", run.id).eq("owner_id", owner);
     await audit(owner, "SHOPIFY_AGENT_FLEET_SCAN_FAILED", { run_id: run.id, error: message });
     return res.status(502).json({ error: message, run_id: run.id });
   }
@@ -215,17 +220,12 @@ app.post("/api/fleet/tasks/:id/decide", verifyOwner, async (req: OwnerRequest, r
   const parsed = fleetDecisionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Decision must be reviewed or dismissed." });
   const owner = ownerId(req);
-  const { data, error } = await db.from("fleet_tasks").update({ status: parsed.data.decision, reviewed_at: new Date().toISOString() }).eq("id", req.params.id).eq("owner_id", owner).eq("status", "awaiting_review").select("id,status").single();
+  const { data, error } = await getDb().from("fleet_tasks").update({ status: parsed.data.decision, reviewed_at: new Date().toISOString() }).eq("id", req.params.id).eq("owner_id", owner).eq("status", "awaiting_review").select("id,status").single();
   if (error || !data) return res.status(409).json({ error: "Task was already reviewed or was not found." });
   await audit(owner, "SHOPIFY_AGENT_TASK_" + parsed.data.decision.toUpperCase(), { task_id: data.id });
   res.json({ ok: true, task: data });
 });
 
-async function createApproval(owner: string, actionType: string, title: string, payload: Record<string, unknown>, res: Response) {
-  const { data, error } = await db.from("approval_requests").insert({ owner_id: owner, action_type: actionType, title, payload, status: "pending" }).select("id,title,action_type,payload,status,created_at").single();
-  if (error || !data) return res.status(500).json({ error: "Could not queue approval. Apply the migration and check server configuration." });
-  await audit(owner, "SHOPIFY_CHANGE_QUEUED", { approval_id: data.id, action_type: actionType, title });
-  return res.status(201).json({ approval: data });
 function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   if (value && typeof value === "object") {
@@ -460,10 +460,6 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   const parsed = decisionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Decision must be approved or rejected." });
   const owner = ownerId(req);
-  const { data: item, error } = await db.from("approval_requests").update({ status: parsed.data.decision === "approved" ? "executing" : "rejected", decided_at: new Date().toISOString(), decided_by: owner }).eq("id", req.params.id).eq("owner_id", owner).eq("status", "pending").select("*").single();
-  if (error || !item) return res.status(409).json({ error: "Approval is already processed or was not found." });
-  if (parsed.data.decision === "rejected") {
-    await audit(owner, "SHOPIFY_CHANGE_REJECTED", { approval_id: item.id, action_type: item.action_type });
   const nextDecision = parsed.data.decision === "approved" ? "APPROVED" : "REJECTED";
 
   const { data: item, error: approvalReadError } = await getDb().from("nexus_approvals")
@@ -475,13 +471,20 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
   if (!item || item.decision !== "PENDING") return res.status(409).json({ error: "Approval is already processed or was not found." });
 
   const { data: task, error: taskReadError } = await getDb().from("nexus_tasks")
-    .select("id,idempotency_key,action_type,owner_user_id,status")
     .select("id,idempotency_key,action_type,owner_user_id,status,mode,quality_report")
     .eq("id", item.task_id)
     .eq("shop_domain", configuredShopDomain())
     .eq("owner_user_id", owner)
     .maybeSingle();
   if (taskReadError || !task) return res.status(404).json({ error: "The associated owner task was not found." });
+
+  // Live Shopify mutations are disabled unless the owner explicitly enables both safety switches.
+  // Simulated tasks may only be reviewed as AI drafts; they never reach Shopify mutation handlers.
+  const requestedAction = String(((item.proposed_diff || {}) as Record<string, any>).action_type || task.action_type);
+  if (nextDecision === "APPROVED" && requestedAction !== "AI_DRAFT_REVIEW" &&
+      (task.mode !== "LIVE" || process.env.NEXUS_SAFE_MODE !== "false" || process.env.LIVE_SHOPIFY_ACTIONS_ENABLED !== "true")) {
+    return res.status(423).json({ error: "Live Shopify actions are disabled. Keep NEXUS in safe mode until the owner explicitly enables live execution after verification.", code: "LIVE_ACTIONS_DISABLED" });
+  }
 
   const diff = (item.proposed_diff || {}) as Record<string, any>;
   const actionType = String(diff.action_type || task.action_type);
@@ -569,15 +572,7 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     .eq("idempotency_key", task.idempotency_key)
     .maybeSingle();
   let executionClaimError: Error | null = priorClaimError ? new Error(priorClaimError.message) : null;
-  if (!executionClaimError && priorClaim?.claim_state === "RELEASED") {
-    const { data: reclaimed, error } = await getDb().from("nexus_execution_claims")
-      .update({ claim_state: "CLAIMED", claimed_by: owner, claimed_at: new Date().toISOString(), resolved_at: null })
-      .eq("idempotency_key", task.idempotency_key)
-      .eq("claim_state", "RELEASED")
-      .select("idempotency_key")
-      .maybeSingle();
-    executionClaimError = error ? new Error(error.message) : (!reclaimed ? new Error("Execution claim was not available for retry.") : null);
-  } else if (!executionClaimError && !priorClaim) {
+  if (!executionClaimError && !priorClaim) {
     const { error } = await getDb().from("nexus_execution_claims").insert({
       idempotency_key: task.idempotency_key,
       task_id: task.id,
@@ -620,15 +615,47 @@ app.post("/api/approvals/:id/decide", verifyOwner, async (req: OwnerRequest, res
     const message = error instanceof Error ? error.message : "Shopify update failed.";
     const failedAt = new Date().toISOString();
     if (error instanceof ShopifyAccessRestrictedError) {
-      await getDb().from("nexus_execution_claims")
-        .update({ claim_state: "RELEASED", resolved_at: failedAt })
-        .eq("idempotency_key", task.idempotency_key).eq("task_id", task.id);
-      await getDb().from("nexus_approvals")
-        .update({ decision: "PENDING", decided_at: null, decided_by: null })
+      // The existing database constraint does not allow a RELEASED claim state.
+      // Shopify explicitly denied this request, so remove only this still-claimed row
+      // before returning the unchanged proposal to the owner's approval queue.
+      const { data: releasedClaim, error: claimReleaseError } = await getDb().from("nexus_execution_claims")
+        .delete()
+        .eq("idempotency_key", task.idempotency_key)
+        .eq("task_id", task.id)
+        .eq("claim_state", "CLAIMED")
+        .select("idempotency_key")
+        .maybeSingle();
+      if (claimReleaseError || !releasedClaim) {
+        const blockedMessage = "Shopify denied access and the execution claim could not be safely released. Manual inspection is required before retrying.";
+        await getDb().from("nexus_tasks")
+          .update({ status: "FAILED", last_error: blockedMessage, updated_at: failedAt })
+          .eq("id", task.id).eq("owner_user_id", owner);
+        await getDb().from("nexus_approvals")
+          .update({ execution_status: "BLOCKED", last_error: blockedMessage })
+          .eq("id", item.id);
+        await audit(owner, "SHOPIFY_CHANGE_RESTRICTED_CLAIM_RELEASE_FAILED", {
+          approval_id: item.id, action_type: actionType, external_action_started: false
+        }, task.id);
+        return res.status(500).json({
+          error: blockedMessage, code: "EXECUTION_CLAIM_RELEASE_FAILED", status: "blocked"
+        });
+      }
+      const { error: approvalResetError } = await getDb().from("nexus_approvals")
+        .update({ decision: "PENDING", decided_at: null, decided_by: null, execution_status: "WAITING_APPROVAL", last_error: message })
         .eq("id", item.id).eq("decision", "APPROVED");
-      await getDb().from("nexus_tasks")
+      const { error: taskResetError } = await getDb().from("nexus_tasks")
         .update({ status: "AWAITING_APPROVAL", last_error: message, updated_at: failedAt })
         .eq("id", task.id).eq("owner_user_id", owner).eq("status", "EXECUTING");
+      if (approvalResetError || taskResetError) {
+        const resetMessage = "Shopify denied access, but the approval/task state could not be fully reset. Inspect before retrying.";
+        await getDb().from("nexus_tasks")
+          .update({ status: "FAILED", last_error: resetMessage, updated_at: failedAt })
+          .eq("id", task.id).eq("owner_user_id", owner);
+        await audit(owner, "SHOPIFY_CHANGE_RESTRICTED_STATE_RESET_FAILED", {
+          approval_id: item.id, action_type: actionType, external_action_started: false
+        }, task.id);
+        return res.status(500).json({ error: resetMessage, code: "APPROVAL_RESET_FAILED", status: "blocked" });
+      }
       await audit(owner, "SHOPIFY_CHANGE_REQUEUED_ACCESS_RESTRICTED", {
         approval_id: item.id, action_type: actionType, retryable: true, external_action_started: false
       }, task.id);
