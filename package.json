@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/local.ts",
     "start": "tsx src/local.ts",
+    "build": "npm run typecheck && npm run worker:check",
     "typecheck": "tsc --noEmit",
     "dev:worker": "wrangler dev",
     "deploy": "wrangler deploy",
