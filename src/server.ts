@@ -1,4 +1,4 @@
-import express, { type NextFunction, type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
@@ -48,9 +48,12 @@ const unitEconomicsSchema = z.object({
   currencyCode: z.string().trim().regex(/^[A-Z]{3}$/)
 });
 
-app.use(helmet({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
+// Normalize CommonJS package call signatures for both the Cloudflare and Vercel TypeScript builders.
+const helmetFactory = helmet as unknown as (options?: unknown) => RequestHandler;
+const rateLimitFactory = rateLimit as unknown as (options?: unknown) => RequestHandler;
+app.use(helmetFactory({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
 app.use(express.json({ limit: "100kb" }));
-app.use("/api/", rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
+app.use("/api/", rateLimitFactory({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
 
 async function verifyOwner(req: OwnerRequest, res: Response, next: NextFunction) {
   try {
