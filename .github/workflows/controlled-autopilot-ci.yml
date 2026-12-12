@@ -1,11 +1,11 @@
 name: Controlled Autopilot CI
-# Final run verifies Gemini prompt wiring and retry behavior with the revenue/approval fixes.
+# Validate every feature branch and every pull request targeting main.
 
 on:
   push:
-    branches: ["repair/nexus-schema-and-revenue-foundation", "cloudflare/worker-backend-repair"]
+    branches: ["**"]
   pull_request:
-    branches: ["main", "repair/nexus-schema-and-revenue-foundation"]
+    branches: ["main"]
 
 permissions:
   contents: read
