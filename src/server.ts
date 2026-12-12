@@ -53,7 +53,14 @@ const helmetFactory = helmet as unknown as (options?: unknown) => RequestHandler
 const rateLimitFactory = rateLimit as unknown as (options?: unknown) => RequestHandler;
 app.use(helmetFactory({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
 app.use(express.json({ limit: "100kb" }));
-app.use("/api/", rateLimitFactory({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
+// Initialize express-rate-limit on the first request, not during Worker global startup.
+// Cloudflare Workers prohibit timer creation in global scope; lazy initialization keeps
+// the existing API rate limit while creating its store inside the request handler.
+let apiRateLimiter: RequestHandler | undefined;
+app.use("/api/", (req, res, next) => {
+  apiRateLimiter ??= rateLimitFactory({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false });
+  return apiRateLimiter(req, res, next);
+});
 
 async function verifyOwner(req: OwnerRequest, res: Response, next: NextFunction) {
   try {
