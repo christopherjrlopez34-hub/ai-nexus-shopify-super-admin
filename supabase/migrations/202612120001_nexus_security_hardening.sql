@@ -12,10 +12,10 @@ grant execute on function public.nexus_consume_minion_run(uuid) to service_role;
 revoke all on function public.nexus_create_worker_task(uuid, text, text, text, text, text, text, text, uuid, text, timestamptz, numeric, jsonb, text) from public, anon, authenticated;
 grant execute on function public.nexus_create_worker_task(uuid, text, text, text, text, text, text, text, uuid, text, timestamptz, numeric, jsonb, text) to service_role;
 
--- Operational task creation is currently not used by the owner-facing safe queue.
--- Keep it server-only until its body enforces the singleton owner guard.
-revoke all on function public.nexus_create_operational_task(text, text, text, text, text, text, uuid, text, timestamptz, numeric, jsonb, text) from public, anon, authenticated;
-grant execute on function public.nexus_create_operational_task(text, text, text, text, text, text, uuid, text, timestamptz, numeric, jsonb, text) to service_role;
+-- This legacy RPC is not called by the current app. Its body relies on auth.uid(),
+-- so a service-role grant would not make it usable safely. Disable API execution
+-- until it is replaced by an owner-guarded implementation.
+revoke all on function public.nexus_create_operational_task(text, text, text, text, text, text, uuid, text, timestamptz, numeric, jsonb, text) from public, anon, authenticated, service_role;
 
 -- Trigger functions are callable only by PostgreSQL trigger execution, not API roles.
 revoke all on function public.nexus_enforce_owner_approval_update() from public, anon, authenticated, service_role;
