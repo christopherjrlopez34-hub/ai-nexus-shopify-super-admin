@@ -13,6 +13,7 @@
   <style>
     :root{color-scheme:dark;--bg:#080b12;--panel:#111722;--line:#253044;--text:#edf2fa;--muted:#9aa8bc;--cyan:#62d9e8;--green:#73dda9;--amber:#f2c56e;--red:#ff8b91;--purple:#b7a4ff}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -10%,#172c42 0,transparent 35%),var(--bg);color:var(--text);font:14px 'DM Sans',sans-serif}.wrap{max-width:1180px;margin:auto;padding:28px 20px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:12px}.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(140deg,#1d8da2,#6558ba);display:grid;place-items:center;font-weight:800;font-size:19px}.brand h1{font-size:15px;letter-spacing:.08em;margin:0}.brand p,.muted{color:var(--muted);font-size:12px;margin:4px 0 0}.badge{display:inline-flex;border:1px solid #33515c;background:#122831;color:#a6e7ed;border-radius:99px;padding:6px 10px;font:10px 'DM Mono',monospace;text-transform:uppercase}.hero{display:flex;justify-content:space-between;align-items:end;gap:18px;margin:20px 0}.eyebrow{font:10px 'DM Mono',monospace;color:var(--cyan);letter-spacing:.14em;text-transform:uppercase}.hero h2{font-size:clamp(25px,4vw,36px);margin:7px 0}.hero p{color:var(--muted);margin:0;line-height:1.55}.btn{border:1px solid #35435a;background:#192335;color:var(--text);border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}.btn:hover{border-color:var(--cyan)}.btn.primary{background:#176476;border-color:#358d9f}.btn:disabled{opacity:.55;cursor:wait}.notice{border:1px solid #574c30;background:#211d14;color:#e3d19e;border-radius:11px;padding:12px 14px;line-height:1.55;font-size:12px;margin-bottom:18px}.notice.info{border-color:#2b4d59;background:#102127;color:#b9dbe0}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.agent{border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,#141b28,#10151f);padding:15px}.agenttop{display:flex;align-items:center;justify-content:space-between;gap:10px}.agent h3{font-size:14px;margin:12px 0 4px}.agent .role{font:10px 'DM Mono',monospace;color:var(--cyan);text-transform:uppercase}.agent p{font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0}.status{border-radius:99px;padding:4px 8px;background:#1a2934;color:#a8e1e6;font:9px 'DM Mono',monospace}.section{margin-top:24px}.sectionhead{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:10px}.sectionhead h2{font-size:18px;margin:0}.sectionhead p{font-size:11px;color:var(--muted);margin:5px 0 0}.tasks{display:grid;gap:10px}.task{border:1px solid var(--line);border-radius:12px;background:#101620;padding:14px}.tasktop{display:flex;align-items:center;justify-content:space-between;gap:10px}.task h3{font-size:14px;margin:10px 0 5px}.task p{font-size:12px;color:#c1cada;line-height:1.55;margin:5px 0}.task ul{padding-left:19px;color:var(--muted);font-size:11px;line-height:1.65}.severity{font:9px 'DM Mono',monospace;border-radius:99px;padding:4px 8px;text-transform:uppercase}.severity.info{background:#182733;color:#8ed7e2}.severity.watch{background:#302817;color:var(--amber)}.severity.high{background:#351b21;color:var(--red)}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.small{padding:7px 10px;font-size:10px}.empty{border:1px dashed #354158;padding:26px;text-align:center;border-radius:12px;color:var(--muted);font-size:12px}.hidden{display:none!important}.login{max-width:420px;margin:60px auto;padding:22px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}label{display:block;color:#bbc5d4;font-size:11px;margin:12px 0 5px}input{width:100%;padding:10px;background:#0a0e16;color:var(--text);border:1px solid #354158;border-radius:8px}.login button{margin-top:12px;width:100%}.runmeta{font:10px 'DM Mono',monospace;color:var(--muted)}footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:10px;line-height:1.6}@media(max-width:800px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.wrap{padding:18px 13px 40px}.grid{grid-template-columns:1fr}.top,.hero,.sectionhead{align-items:flex-start;flex-direction:column}.hero .btn{width:100%}}
   </style>
+  <link rel="stylesheet" href="/fleet-space.css">
 </head>
 <body>
   <main class="wrap">
@@ -22,6 +23,17 @@
       <section class="hero"><div><div class="eyebrow">Autonomous analysis · human-approved execution</div><h2>Department fleet</h2><p>Run a live, read-only Shopify scan. Agents create findings and review tasks; they cannot change products, inventory, prices, publish listings, or spend money.</p></div><button id="runScan" class="btn primary">▶ Run fleet scan</button></section>
       <div class="notice info"><b>Approval gate:</b> Fleet findings are advisory and stored for owner review. To make a store change, prepare it in the main command center; every supported Shopify mutation still enters the existing owner approval queue and only executes after explicit approval.</div>
       <div id="status" class="muted" role="status" aria-live="polite"></div>
+      <section class="storehud" aria-live="polite">
+        <div class="storehud-head">
+          <div><div class="eyebrow">Live Shopify connection</div><h2 id="storeName">Verifying ColorPopMart…</h2><p id="storeDetail">Checking authenticated store data through the owner API.</p></div>
+          <span id="connectionBadge" class="connection-pill">CHECKING</span>
+        </div>
+        <div class="storehud-metrics">
+          <div><strong id="storeProducts">—</strong><span>PRODUCTS LOADED</span></div>
+          <div><strong id="storeVariants">—</strong><span>VARIANTS LOADED</span></div>
+          <div><strong id="storeLocations">—</strong><span>ACTIVE LOCATIONS</span></div>
+        </div>
+      </section>
       <section class="section"><div class="sectionhead"><div><h2>Agents</h2><p>Specialists scan separate operational domains from the live catalog.</p></div><span id="lastRun" class="runmeta">NO SCAN YET</span></div><div id="agents" class="grid"></div></section>
       <section class="section"><div class="sectionhead"><div><h2>Owner review queue</h2><p id="taskCount">No scan results yet.</p></div></div><div id="tasks" class="tasks"><div class="empty">Run a fleet scan to create live findings.</div></div></section>
       <footer>Scans use the first 100 products and up to 100 variants per product. Inventory and cost visibility depend on configured Shopify scopes. Rule-based findings are not market research or a guarantee of correctness. A scan does not publish, update, purchase, message customers, or record revenue.</footer>
@@ -89,7 +101,31 @@
       host.append(card);
     }
   }
-  async function refresh() { const data = await api('/api/fleet'); renderAgents(data.agents || [], data.tasks || []); renderTasks(data.tasks || [], data.runs || []); }
+  function renderStoreSummary(store) {
+    const products = store.products?.edges || [];
+    const variants = products.flatMap(({ node }) => node.variants?.edges || []);
+    const locations = (store.locations?.edges || []).filter(({ node }) => node.isActive);
+    $('storeName').textContent = store.shop?.name || 'Connected Shopify store';
+    $('storeDetail').textContent = 'Authenticated read-only Admin API · live catalog and location snapshot';
+    $('storeProducts').textContent = products.length.toLocaleString();
+    $('storeVariants').textContent = variants.length.toLocaleString();
+    $('storeLocations').textContent = locations.length.toLocaleString();
+    $('connectionBadge').textContent = 'LIVE READ';
+  }
+  function renderStoreError(error) {
+    $('connectionBadge').textContent = 'UNAVAILABLE';
+    $('connectionBadge').style.color = 'var(--red)';
+    $('storeName').textContent = 'Shopify data unavailable';
+    $('storeDetail').textContent = error.message || 'The owner API could not read store data. Check Worker secrets and Shopify scopes.';
+    $('storeProducts').textContent = '—'; $('storeVariants').textContent = '—'; $('storeLocations').textContent = '—';
+  }
+  async function refresh() {
+    const data = await api('/api/fleet');
+    renderAgents(data.agents || [], data.tasks || []);
+    renderTasks(data.tasks || [], data.runs || []);
+    try { renderStoreSummary(await api('/api/shop-data')); }
+    catch (error) { renderStoreError(error); }
+  }
   async function showWorkspace() { login.classList.add('hidden'); workspace.classList.remove('hidden'); await refresh(); }
   $('loginForm').addEventListener('submit', async event => {
     event.preventDefault(); $('loginError').textContent = '';
