@@ -15,10 +15,10 @@
 <body>
   <div class="shell">
     <aside class="sidebar">
-      <a class="brand" href="#overview"><span class="brand-mark">N</span><span><b>NEXUS</b><small>SHOPIFY COMMAND</small></span></a>
+      <a class="brand" href="#overview"><span class="brand-mark">N</span><span><b>NEXUS</b><small>COLORPOPMART · ORBITAL OS</small></span></a>
       <div class="store-chip"><span class="live-dot"></span><span id="storeLabel">Connecting store…</span></div>
       <nav class="side-nav" aria-label="Main navigation">
-        <a class="nav-link active" href="#overview" data-section="overview"><span>▦</span> Overview</a>
+        <a class="nav-link active" href="#overview" data-section="overview"><span>◉</span> Orbital overview</a>
         <a class="nav-link" href="#inventory" data-section="inventory"><span>▤</span> Inventory</a>
         <a class="nav-link" href="#catalog" data-section="catalog"><span>◇</span> Catalog edits</a>
         <a class="nav-link" href="#approvals" data-section="approvals"><span>✓</span> Approval queue <b id="pendingCount" class="nav-count">0</b></a>
@@ -30,14 +30,45 @@
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><div class="eyebrow">OPERATIONS / SHOPIFY</div><h1>Command Center</h1></div><div class="top-actions"><span class="connection"><i></i> Live store data</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
+      <header class="topbar"><div><div class="eyebrow">NEXUS AI / COLORPOPMART</div><h1>ORBITAL Command Center</h1></div><div class="top-actions"><span class="connection"><i></i> Owner-gated operations</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
       <div id="status" class="status" role="status" aria-live="polite"></div>
 
       <section id="login" class="panel login-panel"><div class="eyebrow">OWNER ACCESS</div><h2>Sign in to your store workspace</h2><p>Authenticate with the configured Supabase owner account. Shopify credentials stay server-side.</p><form id="loginForm" class="login-form"><label>Email<input id="email" type="email" required autocomplete="username"></label><label>Password<input id="password" type="password" required autocomplete="current-password"></label><button class="button primary">Sign in</button></form><p id="loginError" class="error"></p></section>
 
       <div id="workspace" class="hidden">
         <section id="overview" class="section-block">
-          <div class="section-heading"><div><div class="eyebrow">STORE PULSE</div><h2>Inventory overview</h2><p>Numbers below come from the connected Shopify store. No sample metrics.</p></div><span class="sync-time" id="syncTime">Not synced</span></div>
+          <div class="section-heading"><div><div class="eyebrow">ORBITAL MISSION CONTROL</div><h2>ColorPopMart business command</h2><p>One owner-controlled operating system for Shopify, specialist agents, and business workflows.</p></div><span class="sync-time" id="syncTime">Not synced</span></div>
+          <div class="orbital-hero">
+            <div class="orbital-intro">
+              <div class="orbital-kicker"><span class="orbital-pulse"></span> NEXUS CORE · OWNER SESSION</div>
+              <h3>One command center.<br><em>Seven connected divisions.</em></h3>
+              <p>Route work to the right business division, inspect live store data, and keep every external change behind your approval.</p>
+              <div class="orbital-guardrails">
+                <span><b></b> Safe-mode task execution</span>
+                <span><b></b> Owner approval airlock</span>
+                <span><b></b> Server-side credentials</span>
+              </div>
+            </div>
+            <div class="orbital-console">
+              <div class="orbital-map" aria-label="Interactive NEXUS department map">
+                <div class="orbit-track orbit-track-a"></div><div class="orbit-track orbit-track-b"></div><div class="orbit-track orbit-track-c"></div>
+                <div class="core-halo"><div class="core-orb"><span>AI</span></div><b>NEXUS CORE</b><small>EXECUTIVE INTELLIGENCE</small></div>
+                <a class="orbit-node node-sales" href="#revenue"><span class="orbit-glyph">↗</span><span><b>SALES</b><small>Revenue ledger</small></span></a>
+                <a class="orbit-node node-deals" href="#tasks"><span class="orbit-glyph">◇</span><span><b>DEALS</b><small>Opportunity task intake</small></span></a>
+                <a class="orbit-node node-marketing" href="#agents"><span class="orbit-glyph">✳</span><span><b>MARKETING</b><small>Specialist fleet</small></span></a>
+                <a class="orbit-node node-service" href="#tasks"><span class="orbit-glyph">◎</span><span><b>CUSTOMER CARE</b><small>Support task intake</small></span></a>
+                <a class="orbit-node node-operations" href="#inventory"><span class="orbit-glyph">▤</span><span><b>OPERATIONS</b><small>Inventory & catalog</small></span></a>
+                <a class="orbit-node node-office" href="#revenue"><span class="orbit-glyph">▣</span><span><b>BACK OFFICE</b><small>Costs & reconciliation</small></span></a>
+                <a class="orbit-node node-intel" href="#agents"><span class="orbit-glyph">⌁</span><span><b>INTELLIGENCE</b><small>AI fleet & analysis</small></span></a>
+              </div>
+              <div class="orbital-readouts">
+                <div class="orbital-readout"><span>SHOPIFY STORE</span><strong id="orbitalStoreLabel">Waiting for connection</strong><small>Live data is shown only after a successful sync.</small></div>
+                <div class="orbital-readout"><span>SPECIALIST FLEET</span><strong id="orbitalAgentCount">Awaiting owner sign-in</strong><small>Registered agents from the connected database.</small></div>
+                <div class="orbital-readout"><span>PERSISTED WORK</span><strong id="orbitalTaskCount">Awaiting owner sign-in</strong><small>Saved tasks; safe-mode tasks do not mutate Shopify.</small></div>
+              </div>
+            </div>
+          </div>
+          <div class="section-heading orbital-subheading"><div><div class="eyebrow">LIVE STORE PULSE</div><h2>Inventory overview</h2><p>Numbers below come from the connected Shopify store. No sample metrics.</p></div></div>
           <div class="metrics">
             <article class="metric"><span>PRODUCTS LOADED</span><strong id="metricProducts">—</strong><small>Current catalog page</small></article>
             <article class="metric"><span>VARIANTS LOADED</span><strong id="metricVariants">—</strong><small>Across loaded products</small></article>
@@ -93,7 +124,7 @@
         </section>
         <section id="agents" class="section-block">
           <div class="section-heading">
-            <div><div class="eyebrow">DIVISION 001</div><h2>Registered agent fleet</h2><p>These are the existing database agent records. Registered does not mean currently executing.</p></div>
+            <div><div class="eyebrow">TEN SPECIALIST MINIONS</div><h2>Registered agent fleet</h2><p>Live roster loaded from the existing database. Registered does not mean currently executing; task output remains subject to review.</p></div>
             <button id="autopilotRefresh" class="button secondary" type="button">Refresh fleet</button>
           </div>
           <div class="metrics">
