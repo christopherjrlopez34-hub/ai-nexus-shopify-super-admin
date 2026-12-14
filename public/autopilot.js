@@ -199,6 +199,10 @@
     const data = await edge('nexus-safe-queue', 'GET');
     agents = data.agents || [];
     tasks = data.tasks || [];
+    const orbitalAgents = $('orbitalAgentCount');
+    const orbitalTasks = $('orbitalTaskCount');
+    if (orbitalAgents) orbitalAgents.textContent = `${agents.filter(agent => agent.is_active).length} active / ${agents.length} registered`;
+    if (orbitalTasks) orbitalTasks.textContent = `${tasks.length} persisted task${tasks.length === 1 ? '' : 's'}`;
     const provider = data.ai_provider || {};
     let aiHealth = null;
     try { aiHealth = await edge('nexus-run-simulated-task', 'GET'); }
