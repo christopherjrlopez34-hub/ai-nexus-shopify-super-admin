@@ -519,3 +519,7 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   .orbital-pulse, .core-orb { animation: none !important; }
 }
+
+/* Keep the decorative starfield above the page canvas and below the app shell. */
+body::before { z-index: 0; }
+.shell { position: relative; z-index: 1; }
