@@ -63,6 +63,7 @@
           <div><div class="eyebrow" id="orbitalRoomEyebrow">ROOM 01 / CEO BRIDGE</div><h3 id="orbitalRoomTitle">CEO Command Bridge</h3><p id="orbitalRoomDescription">Your business overview and system readiness.</p></div>
           <button class="orbital-enter" id="orbitalEnter" type="button">Enter room <span aria-hidden="true">↗</span></button>
         </div>
+        <div class="orbital-room-systems" id="orbitalRoomSystems" aria-label="Selected room systems"></div>
         <div class="orbital-status">
           <article><small>EXECUTION POLICY</small><strong id="orbitalExecution">Checking…</strong><p>Live Shopify mutations remain disabled in safe mode.</p></article>
           <article><small>OWNER GATE</small><strong>Required</strong><p>Publishing, pricing, discounts, spend, refunds and sensitive messages.</p></article>
@@ -80,6 +81,42 @@
     if (revenue && revenue.parentNode === workspace) revenue.after(section); else workspace.prepend(section);
 
     let selectedRoom = rooms[0];
+    const renderRoomSystems = room => {
+      const host = document.getElementById('orbitalRoomSystems');
+      host.replaceChildren();
+      room.systems.forEach(system => {
+        const card = document.createElement('article');
+        card.className = 'orbital-system-card' + (system.unavailable ? ' is-unavailable' : '');
+        const title = document.createElement('strong');
+        title.textContent = system.label;
+        const detail = document.createElement('p');
+        detail.textContent = system.detail;
+        card.append(title, detail);
+        if (!system.unavailable) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'orbital-system-open';
+          action.textContent = 'Open system ↗';
+          action.addEventListener('click', () => {
+            const target = document.getElementById(system.target);
+            if (!target) {
+              const status = document.getElementById('status');
+              if (status) status.textContent = 'This system is not available in the current workspace yet.';
+              return;
+            }
+            target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+          });
+          card.append(action);
+        } else {
+          const label = document.createElement('span');
+          label.className = 'orbital-system-unavailable';
+          label.textContent = 'NOT CONNECTED';
+          card.append(label);
+        }
+        host.append(card);
+      });
+    };
+
     const enterRoom = () => {
       const target = document.getElementById(selectedRoom.target);
       if (!target) {
@@ -104,6 +141,7 @@
       document.getElementById('orbitalRoomEyebrow').textContent = 'ROOM ' + room.mark + ' / ' + room.name;
       document.getElementById('orbitalRoomTitle').textContent = room.title;
       document.getElementById('orbitalRoomDescription').textContent = room.desc;
+      renderRoomSystems(room);
     };
 
     section.querySelectorAll('[data-room]').forEach(button => button.addEventListener('click', () => selectRoom(button.dataset.room)));
