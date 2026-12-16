@@ -144,6 +144,7 @@
       renderRoomSystems(room);
     };
 
+    renderRoomSystems(selectedRoom);
     section.querySelectorAll('[data-room]').forEach(button => button.addEventListener('click', () => selectRoom(button.dataset.room)));
     document.getElementById('orbitalEnter').addEventListener('click', enterRoom);
     section.querySelectorAll('[data-jump]').forEach(button => button.addEventListener('click', () => {
