@@ -15,6 +15,9 @@ create table if not exists public.fleet_runs (
   )
 );
 
+-- The composite unique index is also the referenced key for the owner-scoped task foreign key.
+create unique index if not exists fleet_runs_id_owner_uidx on public.fleet_runs (id, owner_id);
+
 create table if not exists public.fleet_tasks (
   id uuid primary key default gen_random_uuid(),
   run_id uuid not null,
@@ -36,8 +39,6 @@ create table if not exists public.fleet_tasks (
     references public.fleet_runs (id, owner_id) on delete cascade
 );
 
--- The composite unique index is also the referenced key for the owner-scoped task foreign key.
-create unique index if not exists fleet_runs_id_owner_uidx on public.fleet_runs (id, owner_id);
 create index if not exists fleet_runs_owner_created_idx on public.fleet_runs (owner_id, created_at desc);
 create index if not exists fleet_tasks_owner_status_created_idx on public.fleet_tasks (owner_id, status, created_at desc);
 create index if not exists fleet_tasks_owner_created_idx on public.fleet_tasks (owner_id, created_at desc);
