@@ -53,6 +53,9 @@ const helmetFactory = helmet as unknown as (options?: unknown) => RequestHandler
 const rateLimitFactory = rateLimit as unknown as (options?: unknown) => RequestHandler;
 app.use(helmetFactory({ contentSecurityPolicy: { directives: { ...helmet.contentSecurityPolicy.getDefaultDirectives(), "script-src": ["'self'", "https://cdn.jsdelivr.net"], "connect-src": ["'self'", "https://*.supabase.co"] } } }));
 app.use(express.json({ limit: "100kb" }));
+// Serve the existing dashboard assets on Vercel as well as local Node deployments.
+// Cloudflare Workers continues to serve these files through its ASSETS binding.
+app.use(express.static(path.resolve(process.cwd(), "public"), { index: "index.html", fallthrough: true, maxAge: "1h" }));
 // Initialize express-rate-limit on the first request, not during Worker global startup.
 // Cloudflare Workers prohibit timer creation in global scope; lazy initialization keeps
 // the existing API rate limit while creating its store inside the request handler.
@@ -151,7 +154,7 @@ app.get("/api/health", (_req, res) => {
     ok: missing.length === 0, service: "nexus-shopify-command-center", runtime: process.env.VERCEL === "1" ? "vercel-nodejs" : "cloudflare-workers",
     supabaseConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY),
     shopifyConfigured: Boolean(process.env.SHOPIFY_STORE_DOMAIN && process.env.SHOPIFY_ADMIN_TOKEN),
-    ownerConfigured: Boolean(process.env.OWNER_USER_ID), apiVersion, missing
+    ownerConfigured: Boolean(process.env.OWNER_USER_ID), safeMode: process.env.NEXUS_SAFE_MODE !== "false", liveShopifyActionsEnabled: process.env.LIVE_SHOPIFY_ACTIONS_ENABLED === "true", apiVersion, missing
   });
 });
 

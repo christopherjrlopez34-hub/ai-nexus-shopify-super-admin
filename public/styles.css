@@ -323,3 +323,23 @@ tbody tr:hover { background: rgba(56, 217, 255, .035); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Runtime readiness and safe-mode clarity */
+.readiness-panel { margin: 0 0 22px; padding: 18px 20px; border: 1px solid rgba(56,217,255,.22); background: linear-gradient(135deg, rgba(12,25,43,.96), rgba(8,15,27,.96)); box-shadow: 0 14px 40px rgba(0,0,0,.2); }
+.readiness-top { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.readiness-top h2 { margin:5px 0 4px; font-size:20px; letter-spacing:-.03em; }
+.readiness-top p { margin:0; color:var(--muted); }
+.readiness-badge { flex:0 0 auto; padding:6px 10px; border:1px solid rgba(243,200,102,.35); border-radius:999px; background:rgba(243,200,102,.1); color:var(--gold); font:11px 'DM Mono',monospace; letter-spacing:.08em; }
+.readiness-badge[data-state="ready"] { border-color:rgba(66,223,160,.35); background:rgba(66,223,160,.1); color:var(--green); }
+.readiness-badge[data-state="blocked"] { border-color:rgba(255,113,137,.35); background:rgba(255,113,137,.1); color:var(--danger); }
+.readiness-details { margin-top:13px; padding-top:12px; border-top:1px solid var(--border); color:#bdcce0; font-size:13px; }
+.readiness-list { display:flex; flex-wrap:wrap; gap:7px; margin:10px 0 0; padding:0; list-style:none; }
+.readiness-list li { padding:5px 8px; border:1px solid var(--border-bright); border-radius:7px; background:rgba(3,10,19,.55); color:#f2c6ce; font:11px 'DM Mono',monospace; overflow-wrap:anywhere; }
+.connection[data-state="ready"] i { background:var(--green); box-shadow:0 0 12px rgba(66,223,160,.6); }
+.connection[data-state="blocked"] i { background:var(--danger); box-shadow:0 0 12px rgba(255,113,137,.5); }
+.button:disabled { opacity:.5; cursor:not-allowed; filter:saturate(.45); }
+@media (max-width: 720px) {
+  .readiness-top { flex-direction:column; }
+  .readiness-panel { padding:15px; }
+}

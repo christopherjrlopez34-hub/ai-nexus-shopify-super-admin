@@ -10,7 +10,7 @@
     window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
   </script>
   <script defer src="/_vercel/speed-insights/script.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/app.js"></script><script defer src="/autopilot.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script defer src="/readiness.js"></script><script defer src="/app.js"></script><script defer src="/autopilot.js"></script>
 </head>
 <body>
   <div class="shell">
@@ -30,8 +30,12 @@
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><div class="eyebrow">OPERATIONS / SHOPIFY</div><h1>Command Center</h1></div><div class="top-actions"><span class="connection"><i></i> Live store data</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
+      <header class="topbar"><div><div class="eyebrow">OPERATIONS / SHOPIFY</div><h1>Command Center</h1></div><div class="top-actions"><span class="connection" id="connectionState" data-state="checking"><i></i> Checking backend</span><button id="refresh" class="button secondary">↻ Refresh</button><button id="signOut" class="button secondary hidden">Sign out</button></div></header>
       <div id="status" class="status" role="status" aria-live="polite"></div>
+      <section id="readinessPanel" class="panel readiness-panel" aria-live="polite" aria-labelledby="readinessTitle">
+        <div class="readiness-top"><div><div class="eyebrow">SYSTEM READINESS</div><h2 id="readinessTitle">Checking NEXUS services</h2><p id="readinessSummary">Verifying backend configuration before owner sign-in.</p></div><span id="readinessBadge" class="readiness-badge">CHECKING</span></div>
+        <div id="readinessDetails" class="readiness-details">Live Shopify actions remain disabled until the owner completes verification.</div>
+      </section>
 
       <section id="login" class="panel login-panel"><div class="eyebrow">OWNER ACCESS</div><h2>Sign in to your store workspace</h2><p>Authenticate with the configured Supabase owner account. Shopify credentials stay server-side.</p><form id="loginForm" class="login-form"><label>Email<input id="email" type="email" required autocomplete="username"></label><label>Password<input id="password" type="password" required autocomplete="current-password"></label><button class="button primary">Sign in</button></form><p id="loginError" class="error"></p></section>
 
