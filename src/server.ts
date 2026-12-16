@@ -151,7 +151,7 @@ app.get("/api/health", (_req, res) => {
     ok: missing.length === 0, service: "nexus-shopify-command-center", runtime: process.env.VERCEL === "1" ? "vercel-nodejs" : "cloudflare-workers",
     supabaseConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY),
     shopifyConfigured: Boolean(process.env.SHOPIFY_STORE_DOMAIN && process.env.SHOPIFY_ADMIN_TOKEN),
-    ownerConfigured: Boolean(process.env.OWNER_USER_ID), apiVersion, missing
+    ownerConfigured: Boolean(process.env.OWNER_USER_ID), safeMode: process.env.NEXUS_SAFE_MODE !== "false", liveShopifyActionsEnabled: process.env.LIVE_SHOPIFY_ACTIONS_ENABLED === "true", apiVersion, missing
   });
 });
 
