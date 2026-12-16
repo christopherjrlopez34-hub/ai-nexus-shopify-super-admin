@@ -15,3 +15,37 @@
 @media(max-width:760px){.orbital-shell{padding:15px}.orbital-stage{min-height:510px}.orbital-ring{width:280px;height:280px}.orbital-node{width:calc(50% - 22px);padding:10px}.orbital-node.n1,.orbital-node.n2{top:7%}.orbital-node.n3,.orbital-node.n4{bottom:7%}.orbital-node.n1,.orbital-node.n3{left:8px}.orbital-node.n2,.orbital-node.n4{right:8px}.orbital-status{grid-template-columns:repeat(2,minmax(0,1fr))}.orbital-head{display:block}.orbital-tag{display:inline-block;margin-top:10px}}
 @media(prefers-reduced-motion:no-preference){.orbital-ring{animation:orbital-spin 42s linear infinite}@keyframes orbital-spin{to{transform:rotateX(70deg) rotateZ(342deg)}}}
 @media(prefers-reduced-motion:reduce){.orbital-ring{animation:none}}
+
+/* Five-room ORBITAL command deck */
+.orbital-five-stage{min-height:470px}
+.orbital-room-node{position:absolute;z-index:4;width:156px;min-height:78px;padding:12px;text-align:left;border:1px solid rgba(76,181,222,.34);border-radius:13px;background:linear-gradient(145deg,rgba(15,39,60,.97),rgba(6,14,27,.97));color:#d9edfb;box-shadow:0 12px 32px rgba(0,0,0,.3);cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+.orbital-room-node small{display:block;color:#70d8f6;font:9px 'DM Mono',monospace;letter-spacing:.12em}
+.orbital-room-node b{display:block;margin-top:5px;font:600 11px 'DM Mono',monospace;letter-spacing:.045em}
+.orbital-room-node span{display:block;margin-top:4px;color:#8da8c1;font:10px 'DM Sans',sans-serif}
+.orbital-room-node:hover,.orbital-room-node[aria-pressed="true"]{border-color:#66dcff;box-shadow:0 0 0 1px rgba(71,200,239,.16),0 0 28px rgba(37,180,232,.18),0 12px 32px rgba(0,0,0,.3);transform:translateY(-2px)}
+.orbital-room-node[aria-pressed="true"]{background:linear-gradient(145deg,rgba(17,65,86,.98),rgba(7,19,34,.98))}
+.room-ceo{top:7%;left:50%;transform:translateX(-50%)}
+.room-fleet{top:30%;right:5%}
+.room-product{bottom:8%;right:14%}
+.room-growth{bottom:8%;left:14%}
+.room-revenue{top:30%;left:5%}
+.room-ceo:hover,.room-ceo[aria-pressed="true"]{transform:translate(-50%,-2px)}
+.orbital-room-detail{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:13px;padding:16px 18px;border:1px solid rgba(62,153,195,.28);border-radius:13px;background:linear-gradient(110deg,rgba(12,31,49,.96),rgba(7,15,27,.96))}
+.orbital-room-detail h3{margin:4px 0;color:#e1f4ff;font-size:17px;letter-spacing:-.02em}
+.orbital-room-detail p{max-width:680px;margin:0;color:#8fa8c0;font-size:12px;line-height:1.55}
+.orbital-enter{flex:0 0 auto;border:1px solid rgba(80,207,241,.42);border-radius:9px;background:rgba(20,92,119,.22);color:#c9f5ff;padding:10px 14px;font:600 11px 'DM Sans',sans-serif;cursor:pointer}
+.orbital-enter:hover{background:rgba(20,120,151,.35);border-color:#66dcff}
+.orbital-enter span{margin-left:8px;color:#70dfff}
+@media(max-width:760px){
+  .orbital-five-stage{min-height:590px}
+  .orbital-room-node{width:calc(50% - 20px);min-height:74px;padding:9px}
+  .room-ceo{top:5%;left:50%;width:56%;transform:translateX(-50%)}
+  .room-fleet{top:28%;right:5%}
+  .room-product{bottom:7%;right:5%}
+  .room-growth{bottom:7%;left:5%}
+  .room-revenue{top:28%;left:5%}
+  .room-ceo:hover,.room-ceo[aria-pressed="true"]{transform:translate(-50%,-2px)}
+  .orbital-room-detail{align-items:flex-start;flex-direction:column}
+  .orbital-enter{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.orbital-room-node{transition:none}}
