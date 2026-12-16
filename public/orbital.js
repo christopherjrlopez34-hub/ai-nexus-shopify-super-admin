@@ -14,11 +14,31 @@
     if (revenueLink) revenueLink.after(link); else nav.append(link);
 
     const rooms = [
-      { id: 'ceo', target: 'overview', name: 'CEO COMMAND BRIDGE', title: 'CEO Command Bridge', desc: 'Your business overview and system readiness. This is the launch point for priorities and owner decisions.', mark: '01', tone: 'cyan' },
-      { id: 'fleet', target: 'agents', name: 'MINION FLEET', title: 'Minion Fleet Room', desc: 'Open the existing AI Fleet to review agent assignments and available work. Only agent records returned by NEXUS are shown.', mark: '02', tone: 'blue' },
-      { id: 'product', target: 'catalog', name: 'PRODUCT DESIGN LAB', title: 'Product Design Lab', desc: 'Work with the existing catalog-edit workflow. Product changes remain proposals until you review and approve them.', mark: '03', tone: 'violet' },
-      { id: 'growth', target: 'tasks', name: 'GROWTH & MARKETING', title: 'Growth & Marketing Room', desc: 'Open the real task queue for marketing and growth work. Dedicated campaign analytics are not shown until a verified data source is connected.', mark: '04', tone: 'gold' },
-      { id: 'revenue-room', target: 'revenue', name: 'REVENUE OPERATIONS', title: 'Revenue & Operations Room', desc: 'Open the existing revenue ledger and reconciliation workflow. Only verified Shopify records count as revenue; missing costs are not treated as zero.', mark: '05', tone: 'green' }
+      { id: 'ceo', target: 'overview', name: 'CEO COMMAND BRIDGE', title: 'CEO Command Bridge', desc: 'Your business overview and system readiness. Start with service readiness, then review store pulse and owner decisions.', mark: '01', systems: [
+        { label: 'System readiness', detail: 'Backend configuration and safety checks', target: 'readinessPanel' },
+        { label: 'Store pulse', detail: 'Verified Shopify catalog and inventory metrics', target: 'overview' },
+        { label: 'Owner decisions', detail: 'Review pending requests before execution', target: 'approvals' }
+      ] },
+      { id: 'fleet', target: 'agents', name: 'MINION FLEET', title: 'Minion Fleet Room', desc: 'Inspect registered agents, persisted work and owner approvals. Registered agents are not assumed to be running.', mark: '02', systems: [
+        { label: 'Agent roster', detail: 'Existing Supabase agent records', target: 'agentGrid' },
+        { label: 'Task queue', detail: 'Persisted agent work and task status', target: 'taskQueue' },
+        { label: 'Approval airlock', detail: 'Owner review before protected actions', target: 'approvalList' }
+      ] },
+      { id: 'product', target: 'catalog', name: 'PRODUCT DESIGN LAB', title: 'Product Design Lab', desc: 'Prepare product and variant edits, inspect stock and enter verified unit costs. All changes remain proposals until approved.', mark: '03', systems: [
+        { label: 'Catalog workbench', detail: 'Product title, vendor, type and description edits', target: 'catalog' },
+        { label: 'Inventory console', detail: 'Tracked variants and location quantities', target: 'inventory' },
+        { label: 'Unit economics', detail: 'Owner-entered landed and fulfillment costs', target: 'unitCostForm' }
+      ] },
+      { id: 'growth', target: 'tasks', name: 'GROWTH & MARKETING', title: 'Growth & Marketing Room', desc: 'Coordinate growth work through the real task queue and approvals. Campaign performance analytics are not connected in this workspace yet.', mark: '04', systems: [
+        { label: 'Growth task queue', detail: 'Create and review real persisted work items', target: 'taskQueue' },
+        { label: 'Approval airlock', detail: 'Review proposed customer-facing or spend actions', target: 'approvalList' },
+        { label: 'Campaign analytics', detail: 'Not connected — no fabricated campaign metrics', unavailable: true }
+      ] },
+      { id: 'revenue-room', target: 'revenue', name: 'REVENUE OPERATIONS', title: 'Revenue & Operations Room', desc: 'Reconcile verified Shopify orders, refunds and owner-entered costs. Missing costs are never treated as zero.', mark: '05', systems: [
+        { label: 'Revenue ledger', detail: 'Verified Shopify order and adjustment records', target: 'revenueRows' },
+        { label: 'Unit economics', detail: 'Owner-entered product and fulfillment costs', target: 'unitCostForm' },
+        { label: 'Reconciliation status', detail: 'Current ledger sync and data-quality messages', target: 'revenueStatus' }
+      ] }
     ];
 
     const section = document.createElement('section');
