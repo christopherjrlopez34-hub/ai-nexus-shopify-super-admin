@@ -61,3 +61,83 @@
 .orbital-system-card.is-unavailable strong{color:#d8c69e}
 .orbital-system-unavailable{display:inline-block;color:#c9b88e;font:9px 'DM Mono',monospace;letter-spacing:.08em}
 @media(max-width:760px){.orbital-room-systems{grid-template-columns:1fr}.orbital-system-card p{min-height:0}}
+
+
+/* Command-station depth pass: layered starfield, holographic horizon and restrained motion */
+.orbital-five-stage{
+  isolation:isolate;
+  transform-style:preserve-3d;
+  background:
+    radial-gradient(ellipse at 50% 48%,rgba(22,118,157,.2),transparent 34%),
+    radial-gradient(ellipse at 50% 100%,rgba(13,74,111,.22),transparent 58%),
+    linear-gradient(180deg,#071322 0%,#050b16 58%,#030711 100%);
+}
+.orbital-five-stage:before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  opacity:.72;
+  background-image:
+    radial-gradient(1px 1px at 8% 18%,rgba(202,240,255,.85) 50%,transparent 100%),
+    radial-gradient(1px 1px at 19% 72%,rgba(118,211,255,.7) 50%,transparent 100%),
+    radial-gradient(1.5px 1.5px at 31% 29%,rgba(226,246,255,.8) 50%,transparent 100%),
+    radial-gradient(1px 1px at 73% 16%,rgba(155,224,255,.8) 50%,transparent 100%),
+    radial-gradient(1px 1px at 86% 67%,rgba(202,240,255,.7) 50%,transparent 100%),
+    radial-gradient(1.5px 1.5px at 94% 34%,rgba(226,246,255,.8) 50%,transparent 100%),
+    radial-gradient(1px 1px at 57% 83%,rgba(118,211,255,.65) 50%,transparent 100%);
+  background-size:100% 100%;
+}
+.orbital-five-stage:after{
+  content:"";
+  position:absolute;
+  z-index:1;
+  left:12%;
+  right:12%;
+  bottom:7%;
+  height:24%;
+  pointer-events:none;
+  border-top:1px solid rgba(80,197,236,.2);
+  border-radius:50%;
+  filter:blur(1px);
+  box-shadow:0 -12px 36px rgba(29,159,209,.08);
+}
+.orbital-five-stage .orbital-gridfloor{z-index:1;opacity:.8}
+.orbital-five-stage .orbital-ring{z-index:2}
+.orbital-five-stage .orbital-core{z-index:3;transform:translateY(-8px) translateZ(24px)}
+.orbital-core:before{
+  content:"";
+  position:absolute;
+  inset:-12px;
+  border:1px solid rgba(92,218,255,.18);
+  border-radius:50%;
+  box-shadow:0 0 24px rgba(48,187,238,.12);
+  pointer-events:none;
+}
+.orbital-room-node{
+  transform:translateZ(18px);
+  backdrop-filter:blur(10px);
+}
+.orbital-room-node:hover,.orbital-room-node[aria-pressed="true"]{
+  transform:translateY(-3px) translateZ(30px);
+}
+.room-ceo{transform:translateX(-50%) translateZ(18px)}
+.room-ceo:hover,.room-ceo[aria-pressed="true"]{transform:translate(-50%,-3px) translateZ(30px)}
+@media(prefers-reduced-motion:no-preference){
+  .orbital-core{animation:orbital-core-breathe 5.5s ease-in-out infinite}
+  .orbital-five-stage:before{animation:orbital-star-drift 48s linear infinite}
+  @keyframes orbital-core-breathe{
+    0%,100%{box-shadow:0 0 22px rgba(41,198,255,.25),0 0 80px rgba(31,140,210,.14)}
+    50%{box-shadow:0 0 30px rgba(41,198,255,.38),0 0 105px rgba(31,140,210,.22)}
+  }
+  @keyframes orbital-star-drift{to{background-position:0 24px,0 -18px,0 12px,0 -22px,0 16px,0 -12px,0 20px}}
+}
+@media(max-width:760px){
+  .orbital-five-stage:after{left:4%;right:4%;bottom:8%}
+  .orbital-five-stage .orbital-core{transform:translateY(-4px) translateZ(10px)}
+  .orbital-room-node{backdrop-filter:blur(7px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .orbital-core,.orbital-five-stage:before{animation:none}
+}
