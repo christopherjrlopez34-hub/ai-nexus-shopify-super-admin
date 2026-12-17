@@ -53,17 +53,17 @@
         <div class="orbital-stage orbital-five-stage" role="group" aria-label="Interactive five-room orbital command deck" data-active-room="ceo">
           <div class="orbital-gridfloor"></div><div class="orbital-ring"></div>
           <div class="orbital-core"><div><strong>NEXUS</strong><small>COMMAND CORE</small></div></div>
-          <button class="orbital-room-node room-ceo" type="button" data-room="ceo" aria-pressed="true"><small>01</small><b>CEO BRIDGE</b><span>Overview</span></button>
-          <button class="orbital-room-node room-fleet" type="button" data-room="fleet" aria-pressed="false"><small>02</small><b>MINION FLEET</b><span>Agents</span></button>
-          <button class="orbital-room-node room-product" type="button" data-room="product" aria-pressed="false"><small>03</small><b>PRODUCT LAB</b><span>Catalog</span></button>
-          <button class="orbital-room-node room-growth" type="button" data-room="growth" aria-pressed="false"><small>04</small><b>GROWTH ROOM</b><span>Tasks</span></button>
-          <button class="orbital-room-node room-revenue" type="button" data-room="revenue-room" aria-pressed="false"><small>05</small><b>REVENUE OPS</b><span>Ledger</span></button>
+          <button class="orbital-room-node room-ceo" type="button" data-room="ceo" aria-controls="orbitalRoomDetail orbitalRoomSystems" aria-label="Select CEO Command Bridge" aria-pressed="true"><small>01</small><b>CEO BRIDGE</b><span>Overview</span></button>
+          <button class="orbital-room-node room-fleet" type="button" data-room="fleet" aria-controls="orbitalRoomDetail orbitalRoomSystems" aria-label="Select Minion Fleet Room" aria-pressed="false"><small>02</small><b>MINION FLEET</b><span>Agents</span></button>
+          <button class="orbital-room-node room-product" type="button" data-room="product" aria-controls="orbitalRoomDetail orbitalRoomSystems" aria-label="Select Product Design Lab" aria-pressed="false"><small>03</small><b>PRODUCT LAB</b><span>Catalog</span></button>
+          <button class="orbital-room-node room-growth" type="button" data-room="growth" aria-controls="orbitalRoomDetail orbitalRoomSystems" aria-label="Select Growth and Marketing Room" aria-pressed="false"><small>04</small><b>GROWTH ROOM</b><span>Tasks</span></button>
+          <button class="orbital-room-node room-revenue" type="button" data-room="revenue-room" aria-controls="orbitalRoomDetail orbitalRoomSystems" aria-label="Select Revenue and Operations Room" aria-pressed="false"><small>05</small><b>REVENUE OPS</b><span>Ledger</span></button>
         </div>
         <div class="orbital-room-detail" id="orbitalRoomDetail" aria-live="polite">
           <div><div class="eyebrow" id="orbitalRoomEyebrow">ROOM 01 / CEO BRIDGE</div><h3 id="orbitalRoomTitle">CEO Command Bridge</h3><p id="orbitalRoomDescription">Your business overview and system readiness.</p></div>
           <button class="orbital-enter" id="orbitalEnter" type="button">Enter room <span aria-hidden="true">↗</span></button>
         </div>
-        <div class="orbital-room-systems" id="orbitalRoomSystems" aria-label="Selected room systems"></div>
+        <div class="orbital-room-systems" id="orbitalRoomSystems" role="region" aria-live="polite" aria-label="Selected room systems"></div>
         <div class="orbital-status">
           <article><small>EXECUTION POLICY</small><strong id="orbitalExecution">Checking…</strong><p>Live Shopify mutations remain disabled in safe mode.</p></article>
           <article><small>OWNER GATE</small><strong>Required</strong><p>Publishing, pricing, discounts, spend, refunds and sensitive messages.</p></article>
@@ -147,7 +147,21 @@
     };
 
     renderRoomSystems(selectedRoom);
-    section.querySelectorAll('[data-room]').forEach(button => button.addEventListener('click', () => selectRoom(button.dataset.room)));
+    const roomButtons = [...section.querySelectorAll('[data-room]')];
+    roomButtons.forEach((button, index) => {
+      button.addEventListener('click', () => selectRoom(button.dataset.room));
+      button.addEventListener('keydown', event => {
+        let next = index;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % roomButtons.length;
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + roomButtons.length) % roomButtons.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = roomButtons.length - 1;
+        else return;
+        event.preventDefault();
+        roomButtons[next].focus();
+        selectRoom(roomButtons[next].dataset.room);
+      });
+    });
     document.getElementById('orbitalEnter').addEventListener('click', enterRoom);
     section.querySelectorAll('[data-jump]').forEach(button => button.addEventListener('click', () => {
       const target = document.getElementById(button.dataset.jump);
