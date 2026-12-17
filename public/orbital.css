@@ -141,3 +141,47 @@
 @media(prefers-reduced-motion:reduce){
   .orbital-core,.orbital-five-stage:before{animation:none}
 }
+
+
+/* Room identity lighting: selected room colors the command deck without changing its data links. */
+.orbital-five-stage{--room-rgb:92,218,255}
+.orbital-five-stage[data-active-room="ceo"]{--room-rgb:92,218,255}
+.orbital-five-stage[data-active-room="fleet"]{--room-rgb:91,167,255}
+.orbital-five-stage[data-active-room="product"]{--room-rgb:184,128,255}
+.orbital-five-stage[data-active-room="growth"]{--room-rgb:255,195,105}
+.orbital-five-stage[data-active-room="revenue-room"]{--room-rgb:105,220,164}
+.orbital-five-stage .orbital-ring{
+  border-color:rgba(var(--room-rgb),.34);
+  box-shadow:0 0 48px rgba(var(--room-rgb),.13),inset 0 0 38px rgba(var(--room-rgb),.08);
+}
+.orbital-five-stage .orbital-ring:before,
+.orbital-five-stage .orbital-ring:after{border-color:rgba(var(--room-rgb),.27)}
+.orbital-five-stage .orbital-core{
+  border-color:rgba(var(--room-rgb),.78);
+  box-shadow:0 0 26px rgba(var(--room-rgb),.32),0 0 86px rgba(var(--room-rgb),.19);
+}
+.orbital-five-stage .orbital-core:before{
+  border-color:rgba(var(--room-rgb),.32);
+  box-shadow:0 0 28px rgba(var(--room-rgb),.2);
+}
+.orbital-five-stage .orbital-room-node[aria-pressed="true"]{
+  border-color:rgba(var(--room-rgb),.9);
+  box-shadow:0 0 0 1px rgba(var(--room-rgb),.22),0 0 30px rgba(var(--room-rgb),.2),0 12px 32px rgba(0,0,0,.3);
+}
+.orbital-room-detail{
+  border-color:rgba(var(--room-rgb,92,218,255),.35);
+  box-shadow:inset 3px 0 0 rgba(var(--room-rgb,92,218,255),.62);
+}
+.orbital-room-detail .eyebrow{color:rgb(var(--room-rgb,92,218,255))}
+.orbital-enter{
+  border-color:rgba(var(--room-rgb,92,218,255),.48);
+  box-shadow:0 0 18px rgba(var(--room-rgb,92,218,255),.08);
+}
+.orbital-five-stage .orbital-gridfloor{
+  background-image:
+    linear-gradient(rgba(var(--room-rgb),.18) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(var(--room-rgb),.18) 1px,transparent 1px);
+}
+@media(prefers-reduced-motion:reduce){
+  .orbital-five-stage .orbital-core{animation:none}
+}
