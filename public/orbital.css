@@ -185,3 +185,24 @@
 @media(prefers-reduced-motion:reduce){
   .orbital-five-stage .orbital-core{animation:none}
 }
+
+
+/* Touch-first and keyboard-accessible room navigation */
+.orbital-room-node,.orbital-enter,.orbital-system-open,.orbital-actions button{touch-action:manipulation}
+.orbital-room-node{min-height:48px}
+.orbital-room-node:focus-visible,.orbital-enter:focus-visible,.orbital-system-open:focus-visible,.orbital-actions button:focus-visible{
+  outline:3px solid rgba(196,235,255,.95);
+  outline-offset:3px;
+  box-shadow:0 0 0 5px rgba(69,176,226,.22),0 0 28px rgba(69,176,226,.2);
+}
+@media(max-width:420px){
+  .orbital-shell{padding:12px;margin:16px 0;border-radius:16px}
+  .orbital-five-stage{min-height:560px}
+  .orbital-room-node{font-size:10px;width:calc(50% - 16px);padding:8px;min-height:72px}
+  .room-ceo{width:62%}
+  .orbital-room-node b{font-size:10px;overflow-wrap:anywhere}
+  .orbital-room-node span{font-size:9px}
+  .orbital-room-detail{padding:13px;gap:12px}
+  .orbital-status{gap:7px}
+  .orbital-status article{padding:10px}
+}
