@@ -1,31 +1,19 @@
-# This workflow uses actions that are not certified by GitHub. They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support documentation.
-#
-# Appknox: Leader in Mobile Application Security Testing Solutions <https://www.appknox.com/>
-#
-# To use this workflow, you must be an existing Appknox customer with GitHub Advanced Security (GHAS) enabled for your
-# repository.
-#
-# If you *are not* an existing customer, click here to contact us for licensing and pricing details:
-# <https://www.appknox.com/free-trial>.
-#
-# Instructions:
-#
-# 1. In your repository settings, navigate to 'Secrets' and click on 'New repository secret.' Name the
-#    secret APPKNOX_ACCESS_TOKEN and paste your appknox user token into the value field. If you don't have a appknox token
-#    or need to generate a new one for GitHub, visit the Appknox Platform, go to Account Settings->Developer Settings
-#    and create a token labeled GitHub
-#
-# 2. Refer to the detailed workflow below, make any required adjustments, and then save it to your repository. After the
-#    action executes, check the 'Security' tab for results
+# Appknox is an Android/iOS artifact scanner. This repository currently ships a
+# web application, so keep the workflow green without attempting a mobile build.
+# If an Android Gradle wrapper is added later, the mobile scan will run automatically.
 
 name: Appknox
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
+
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   appknox:
     runs-on: ubuntu-latest
@@ -33,22 +21,36 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Detect Android project
+        id: detect
+        shell: bash
+        run: |
+          if [ -f gradlew ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "android=false" >> "$GITHUB_OUTPUT"
+            echo "No Android Gradle wrapper found; Appknox mobile scan is not applicable to this web-only repository."
+          fi
+
       - name: Grant execute permission for gradlew
+        if: steps.detect.outputs.android == 'true'
         run: chmod +x gradlew
 
-      - name: Build the app
-        run: ./gradlew build                                         # Update this to build your Android or iOS application
+      - name: Build the Android app
+        if: steps.detect.outputs.android == 'true'
+        run: ./gradlew build
 
       - name: Appknox GitHub action
+        if: steps.detect.outputs.android == 'true'
         uses: appknox/appknox-github-action@b7d2bfb2321d5544e97bffcba48557234ab953a4
         with:
           appknox_access_token: ${{ secrets.APPKNOX_ACCESS_TOKEN }}
-          file_path: app/build/outputs/apk/debug/app-debug.apk        # Specify the path to your .ipa or .apk here
-          risk_threshold: MEDIUM                                      # Update this to desired risk threshold [LOW, MEDIUM, HIGH, CRITICAL]
+          file_path: app/build/outputs/apk/debug/app-debug.apk
+          risk_threshold: MEDIUM
           sarif: Enable
 
       - name: Upload SARIF to GHAS
-        if: always()
+        if: always() && steps.detect.outputs.android == 'true' && hashFiles('report.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: report.sarif
