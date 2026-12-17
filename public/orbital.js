@@ -50,7 +50,7 @@
           <div><div class="eyebrow">NEXUS / IMMERSIVE OPERATIONS</div><h2>ORBITAL Command Deck</h2><p>Five navigable operations rooms, connected to the existing NEXUS workspace.</p></div>
           <span class="orbital-tag" id="orbitalMode">SAFE MODE · SIMULATED</span>
         </div>
-        <div class="orbital-stage orbital-five-stage" aria-label="Interactive five-room orbital command deck">
+        <div class="orbital-stage orbital-five-stage" role="group" aria-label="Interactive five-room orbital command deck" data-active-room="ceo">
           <div class="orbital-gridfloor"></div><div class="orbital-ring"></div>
           <div class="orbital-core"><div><strong>NEXUS</strong><small>COMMAND CORE</small></div></div>
           <button class="orbital-room-node room-ceo" type="button" data-room="ceo" aria-pressed="true"><small>01</small><b>CEO BRIDGE</b><span>Overview</span></button>
@@ -59,7 +59,7 @@
           <button class="orbital-room-node room-growth" type="button" data-room="growth" aria-pressed="false"><small>04</small><b>GROWTH ROOM</b><span>Tasks</span></button>
           <button class="orbital-room-node room-revenue" type="button" data-room="revenue-room" aria-pressed="false"><small>05</small><b>REVENUE OPS</b><span>Ledger</span></button>
         </div>
-        <div class="orbital-room-detail" aria-live="polite">
+        <div class="orbital-room-detail" id="orbitalRoomDetail" aria-live="polite">
           <div><div class="eyebrow" id="orbitalRoomEyebrow">ROOM 01 / CEO BRIDGE</div><h3 id="orbitalRoomTitle">CEO Command Bridge</h3><p id="orbitalRoomDescription">Your business overview and system readiness.</p></div>
           <button class="orbital-enter" id="orbitalEnter" type="button">Enter room <span aria-hidden="true">↗</span></button>
         </div>
@@ -135,6 +135,8 @@
       const room = rooms.find(item => item.id === roomId);
       if (!room) return;
       selectedRoom = room;
+      const stage = section.querySelector('.orbital-five-stage');
+      if (stage) stage.dataset.activeRoom = room.id;
       section.querySelectorAll('[data-room]').forEach(button => {
         button.setAttribute('aria-pressed', String(button.dataset.room === room.id));
       });
