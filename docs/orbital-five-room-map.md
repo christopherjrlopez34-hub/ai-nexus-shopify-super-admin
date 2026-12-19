@@ -35,3 +35,14 @@ The Approval Queue and Task Queue remain available as direct shortcuts.
 ## Full 3D asset pipeline — later phase
 
 A true game-engine room requires the local Game Development Studio CLI and a verified project workspace. The required stages remain separate: capability/doctor checks, source asset inspection, Function/Form/Runtime specification, license review, any separately approved paid provider job, download verification, optional normalization, canonical package verification, then explicit project admission. No stage is implied by this CSS navigation work.
+
+## Room interiors
+
+Each room now exposes launch cards tied to exact existing DOM destinations:
+- CEO: service readiness, store pulse, approval queue.
+- Fleet: registered agent roster, task queue, approval queue.
+- Product: catalog workbench, inventory console, owner-entered unit economics.
+- Growth: task queue and approval queue. Campaign analytics are explicitly marked not connected.
+- Revenue: verified revenue ledger, unit economics, reconciliation status.
+
+Launch cards scroll to existing controls and panels. They do not create tasks, approve changes, or execute Shopify writes. Missing destinations are reported instead of silently redirecting.

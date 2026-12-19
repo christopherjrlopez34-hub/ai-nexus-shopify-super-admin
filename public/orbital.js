@@ -14,11 +14,31 @@
     if (revenueLink) revenueLink.after(link); else nav.append(link);
 
     const rooms = [
-      { id: 'ceo', target: 'overview', name: 'CEO COMMAND BRIDGE', title: 'CEO Command Bridge', desc: 'Your business overview and system readiness. This is the launch point for priorities and owner decisions.', mark: '01', tone: 'cyan' },
-      { id: 'fleet', target: 'agents', name: 'MINION FLEET', title: 'Minion Fleet Room', desc: 'Open the existing AI Fleet to review agent assignments and available work. Only agent records returned by NEXUS are shown.', mark: '02', tone: 'blue' },
-      { id: 'product', target: 'catalog', name: 'PRODUCT DESIGN LAB', title: 'Product Design Lab', desc: 'Work with the existing catalog-edit workflow. Product changes remain proposals until you review and approve them.', mark: '03', tone: 'violet' },
-      { id: 'growth', target: 'tasks', name: 'GROWTH & MARKETING', title: 'Growth & Marketing Room', desc: 'Open the real task queue for marketing and growth work. Dedicated campaign analytics are not shown until a verified data source is connected.', mark: '04', tone: 'gold' },
-      { id: 'revenue-room', target: 'revenue', name: 'REVENUE OPERATIONS', title: 'Revenue & Operations Room', desc: 'Open the existing revenue ledger and reconciliation workflow. Only verified Shopify records count as revenue; missing costs are not treated as zero.', mark: '05', tone: 'green' }
+      { id: 'ceo', target: 'overview', name: 'CEO COMMAND BRIDGE', title: 'CEO Command Bridge', desc: 'Your business overview and system readiness. Start with service readiness, then review store pulse and owner decisions.', mark: '01', systems: [
+        { label: 'System readiness', detail: 'Backend configuration and safety checks', target: 'readinessPanel' },
+        { label: 'Store pulse', detail: 'Verified Shopify catalog and inventory metrics', target: 'overview' },
+        { label: 'Owner decisions', detail: 'Review pending requests before execution', target: 'approvals' }
+      ] },
+      { id: 'fleet', target: 'agents', name: 'MINION FLEET', title: 'Minion Fleet Room', desc: 'Inspect registered agents, persisted work and owner approvals. Registered agents are not assumed to be running.', mark: '02', systems: [
+        { label: 'Agent roster', detail: 'Existing Supabase agent records', target: 'agentGrid' },
+        { label: 'Task queue', detail: 'Persisted agent work and task status', target: 'taskQueue' },
+        { label: 'Approval airlock', detail: 'Owner review before protected actions', target: 'approvalList' }
+      ] },
+      { id: 'product', target: 'catalog', name: 'PRODUCT DESIGN LAB', title: 'Product Design Lab', desc: 'Prepare product and variant edits, inspect stock and enter verified unit costs. All changes remain proposals until approved.', mark: '03', systems: [
+        { label: 'Catalog workbench', detail: 'Product title, vendor, type and description edits', target: 'catalog' },
+        { label: 'Inventory console', detail: 'Tracked variants and location quantities', target: 'inventory' },
+        { label: 'Unit economics', detail: 'Owner-entered landed and fulfillment costs', target: 'unitCostForm' }
+      ] },
+      { id: 'growth', target: 'tasks', name: 'GROWTH & MARKETING', title: 'Growth & Marketing Room', desc: 'Coordinate growth work through the real task queue and approvals. Campaign performance analytics are not connected in this workspace yet.', mark: '04', systems: [
+        { label: 'Growth task queue', detail: 'Create and review real persisted work items', target: 'taskQueue' },
+        { label: 'Approval airlock', detail: 'Review proposed customer-facing or spend actions', target: 'approvalList' },
+        { label: 'Campaign analytics', detail: 'Not connected — no fabricated campaign metrics', unavailable: true }
+      ] },
+      { id: 'revenue-room', target: 'revenue', name: 'REVENUE OPERATIONS', title: 'Revenue & Operations Room', desc: 'Reconcile verified Shopify orders, refunds and owner-entered costs. Missing costs are never treated as zero.', mark: '05', systems: [
+        { label: 'Revenue ledger', detail: 'Verified Shopify order and adjustment records', target: 'revenueRows' },
+        { label: 'Unit economics', detail: 'Owner-entered product and fulfillment costs', target: 'unitCostForm' },
+        { label: 'Reconciliation status', detail: 'Current ledger sync and data-quality messages', target: 'revenueStatus' }
+      ] }
     ];
 
     const section = document.createElement('section');
@@ -43,6 +63,7 @@
           <div><div class="eyebrow" id="orbitalRoomEyebrow">ROOM 01 / CEO BRIDGE</div><h3 id="orbitalRoomTitle">CEO Command Bridge</h3><p id="orbitalRoomDescription">Your business overview and system readiness.</p></div>
           <button class="orbital-enter" id="orbitalEnter" type="button">Enter room <span aria-hidden="true">↗</span></button>
         </div>
+        <div class="orbital-room-systems" id="orbitalRoomSystems" aria-label="Selected room systems"></div>
         <div class="orbital-status">
           <article><small>EXECUTION POLICY</small><strong id="orbitalExecution">Checking…</strong><p>Live Shopify mutations remain disabled in safe mode.</p></article>
           <article><small>OWNER GATE</small><strong>Required</strong><p>Publishing, pricing, discounts, spend, refunds and sensitive messages.</p></article>
@@ -60,6 +81,42 @@
     if (revenue && revenue.parentNode === workspace) revenue.after(section); else workspace.prepend(section);
 
     let selectedRoom = rooms[0];
+    const renderRoomSystems = room => {
+      const host = document.getElementById('orbitalRoomSystems');
+      host.replaceChildren();
+      room.systems.forEach(system => {
+        const card = document.createElement('article');
+        card.className = 'orbital-system-card' + (system.unavailable ? ' is-unavailable' : '');
+        const title = document.createElement('strong');
+        title.textContent = system.label;
+        const detail = document.createElement('p');
+        detail.textContent = system.detail;
+        card.append(title, detail);
+        if (!system.unavailable) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'orbital-system-open';
+          action.textContent = 'Open system ↗';
+          action.addEventListener('click', () => {
+            const target = document.getElementById(system.target);
+            if (!target) {
+              const status = document.getElementById('status');
+              if (status) status.textContent = 'This system is not available in the current workspace yet.';
+              return;
+            }
+            target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+          });
+          card.append(action);
+        } else {
+          const label = document.createElement('span');
+          label.className = 'orbital-system-unavailable';
+          label.textContent = 'NOT CONNECTED';
+          card.append(label);
+        }
+        host.append(card);
+      });
+    };
+
     const enterRoom = () => {
       const target = document.getElementById(selectedRoom.target);
       if (!target) {
@@ -84,8 +141,10 @@
       document.getElementById('orbitalRoomEyebrow').textContent = 'ROOM ' + room.mark + ' / ' + room.name;
       document.getElementById('orbitalRoomTitle').textContent = room.title;
       document.getElementById('orbitalRoomDescription').textContent = room.desc;
+      renderRoomSystems(room);
     };
 
+    renderRoomSystems(selectedRoom);
     section.querySelectorAll('[data-room]').forEach(button => button.addEventListener('click', () => selectRoom(button.dataset.room)));
     document.getElementById('orbitalEnter').addEventListener('click', enterRoom);
     section.querySelectorAll('[data-jump]').forEach(button => button.addEventListener('click', () => {

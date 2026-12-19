@@ -49,3 +49,15 @@
   .orbital-enter{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.orbital-room-node{transition:none}}
+
+/* ORBITAL room interior system panels */
+.orbital-room-systems{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.orbital-system-card{min-width:0;padding:14px;border:1px solid rgba(62,153,195,.25);border-radius:12px;background:linear-gradient(145deg,rgba(10,26,43,.94),rgba(6,13,24,.96))}
+.orbital-system-card strong{display:block;color:#d8edfb;font:600 11px 'DM Mono',monospace;letter-spacing:.025em}
+.orbital-system-card p{min-height:32px;margin:7px 0 12px;color:#8fa7bf;font-size:11px;line-height:1.45}
+.orbital-system-open{border:1px solid rgba(80,207,241,.3);border-radius:8px;background:rgba(20,92,119,.18);color:#bfeeff;padding:7px 10px;font:600 10px 'DM Sans',sans-serif;cursor:pointer}
+.orbital-system-open:hover{border-color:#66dcff;background:rgba(20,120,151,.28)}
+.orbital-system-card.is-unavailable{border-style:dashed;border-color:rgba(168,151,118,.32);background:rgba(24,23,21,.38)}
+.orbital-system-card.is-unavailable strong{color:#d8c69e}
+.orbital-system-unavailable{display:inline-block;color:#c9b88e;font:9px 'DM Mono',monospace;letter-spacing:.08em}
+@media(max-width:760px){.orbital-room-systems{grid-template-columns:1fr}.orbital-system-card p{min-height:0}}
