@@ -56,10 +56,17 @@ app.use(express.json({ limit: "100kb" }));
 // Serve the existing dashboard assets on Vercel as well as local Node deployments.
 // Cloudflare Workers continues to serve these files through its ASSETS binding.
 app.use(express.static(path.resolve(process.cwd(), "public"), { index: "index.html", fallthrough: true, maxAge: "1h" }));
-// Initialize express-rate-limit on the first request, not during Worker global startup.
-// Cloudflare Workers prohibit timer creation in global scope; lazy initialization keeps
-// the existing API rate limit while creating its store inside the request handler.
-let apiRateLimiter: RequestHandler | undefined;
+// Vercel runs behind its trusted platform proxy. Trust exactly the nearest proxy so
+// express-rate-limit can derive client IPs from forwarded headers without trusting
+// arbitrary client-supplied proxy chains. Cloudflare keeps its Worker-safe lazy path.
+const isVercelRuntime = process.env.VERCEL === "1";
+if (isVercelRuntime) app.set("trust proxy", 1);
+
+// express-rate-limit must be constructed during app initialization on Vercel.
+// Cloudflare Workers prohibit timer creation in global scope, so retain lazy creation there.
+let apiRateLimiter: RequestHandler | undefined = isVercelRuntime
+  ? rateLimitFactory({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false })
+  : undefined;
 app.use("/api/", (req, res, next) => {
   apiRateLimiter ??= rateLimitFactory({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false });
   return apiRateLimiter(req, res, next);
